@@ -86,12 +86,6 @@ Open **Settings → Backup & Restore**:
 - **GitHub Repository:** <https://github.com/ZEROeRR1/zeroplay>
 - **Changelog:** [`CHANGELOG.md`](CHANGELOG.md) & [Releases](https://github.com/ZEROeRR1/zeroplay/releases)
 
-**Reporting a bug (no screenshot needed):**
-1. Open **Settings → Logs & Diagnostics**.
-2. Tap **Share all** and send the log file with a brief description of the issue.
-
-*(Logs stay strictly on your device until you choose to share or save them.)*
-
 ---
 
 ## 🛠️ Building from Source
