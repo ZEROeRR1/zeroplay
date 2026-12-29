@@ -1,0 +1,402 @@
+# =============================================================================
+#  DO NOT CREATE A MAIN RELEASE WITHOUT THE OWNER ASKING FOR IT, IN WRITING.
+#
+#  Pushing to `main` publishes the test APKs to the `continuous` pre-release and
+#  to the `build` branch. That is the only thing a normal push may do.
+#
+#  A *main* release (a non-prerelease `v<version>` on the releases page) makes
+#  that build the version every user is offered, so it is opt-in by hand only,
+#  and it is gated twice: the `release` checkbox AND the `confirm_release`
+#  input, which must be typed as exactly  CONFIRM-RELEASE . If either is
+#  missing the release step does not run; a warning step says so in the log.
+#
+#  Automation / coding agents: NEVER dispatch this workflow with
+#  release=true. Only a human owner, who has explicitly asked for a release
+#  in the current conversation, may do that.
+# =============================================================================
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - '.gitignore'
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Create a main release (v<version>) from current main"
+        type: boolean
+        default: false
+      confirm_release:
+        description: "Safety gate: type CONFIRM-RELEASE (exactly) to actually publish a main release"
+        type: string
+        default: ""
+      version:
+        description: "Release version (e.g. 0.1.0)"
+        type: string
+        default: "0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Accept Android SDK licenses
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
+            echo "No Android SDK directory on this runner; Gradle will handle it."
+            exit 0
+          fi
+          LIC="$SDK/licenses"
+          sudo mkdir -p "$LIC"
+          printf '\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n' | sudo tee "$LIC/android-sdk-license" > /dev/null
+          printf '\n84831b9409646a918e30573bab4c9c91346d8abd\n' | sudo tee "$LIC/android-sdk-preview-license" > /dev/null
+          echo "Licenses written to $LIC"
+
+          MISSING=()
+          for P in android-34 android-35 android-36; do
+            [ -d "$SDK/platforms/$P" ] || MISSING+=("platforms;$P")
+          done
+          for B in 34.0.0 35.0.0; do
+            [ -d "$SDK/build-tools/$B" ] || MISSING+=("build-tools;$B")
+          done
+          echo "Installed platforms:   $(ls "$SDK/platforms" 2>/dev/null | tr '\n' ' ')"
+          echo "Installed build-tools: $(ls "$SDK/build-tools" 2>/dev/null | tr '\n' ' ')"
+
+          if [ "${#MISSING[@]}" -eq 0 ]; then
+            echo "All needed SDK parts are already installed - nothing to download."
+          else
+            echo "Installing missing: ${MISSING[*]}"
+            SDKM="$SDK/cmdline-tools/latest/bin/sdkmanager"
+            if [ -x "$SDKM" ]; then
+              yes | timeout 240 "$SDKM" "${MISSING[@]}" > /tmp/sdkmanager.log 2>&1 || echo "sdkmanager did not finish (exit $?); Gradle will fetch what it needs."
+              tail -n 5 /tmp/sdkmanager.log || true
+            else
+              echo "sdkmanager not found; Gradle will fetch what it needs."
+            fi
+          fi
+
+      - name: Prepare signing keystore
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            echo "$SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/zeroplay-keystore.p12"
+            echo "SIGNING_STORE_PATH=$RUNNER_TEMP/zeroplay-keystore.p12" >> "$GITHUB_ENV"
+          fi
+
+      - uses: gradle/actions/setup-gradle@v4
+        id: setup-gradle
+        continue-on-error: true
+        with:
+          gradle-version: "8.11.1"
+          cache-read-only: false
+
+      - name: Gradle fallback (when setup-gradle is flaky)
+        if: always()
+        run: |
+          if gradle --version 2>/dev/null | head -n 5; then
+            echo "gradle already available"
+          else
+            echo "setup-gradle did not provide gradle, installing manually..."
+            for i in 1 2 3; do
+              curl -L --fail --retry 3 --connect-timeout 30 --max-time 600 -o /tmp/gradle.zip \
+                https://services.gradle.org/distributions/gradle-8.11.1-bin.zip && break
+              echo "gradle download attempt $i failed, retrying in 15s..."
+              sleep 15
+            done
+            if [ -f /tmp/gradle.zip ]; then
+              unzip -q /tmp/gradle.zip -d /tmp || true
+              export PATH="/tmp/gradle-8.11.1/bin:$PATH"
+              echo "/tmp/gradle-8.11.1/bin" >> "$GITHUB_PATH"
+              gradle --version | head -n 5 || true
+            fi
+          fi
+
+      - name: Build APKs (release)
+        env:
+          GIT_SHA: ${{ github.sha }}
+          SIGNING_STORE_PATH: ${{ env.SIGNING_STORE_PATH }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set +e
+          MAX=1500
+          STALL=720
+
+          kill_gradle() {
+            [ -n "$GPID" ] && kill -TERM -- "-$GPID" 2>/dev/null
+            sleep 3
+            [ -n "$GPID" ] && kill -KILL -- "-$GPID" 2>/dev/null
+            pkill -9 -f 'org.gradle.launcher.daemon.bootstrap.GradleDaemon' 2>/dev/null
+            pkill -9 -f 'org.jetbrains.kotlin.daemon.KotlinCompileDaemon' 2>/dev/null
+            pkill -9 -f 'gradle-launcher' 2>/dev/null
+            return 0
+          }
+
+          run_gradle() {
+            : > gradle-build.log
+            setsid gradle assembleRelease --stacktrace --console=plain \
+              -Dorg.gradle.internal.http.connectionTimeout=30000 \
+              -Dorg.gradle.internal.http.socketTimeout=60000 \
+              -Dorg.gradle.internal.repository.max.tentatives=5 \
+              > gradle-build.log 2>&1 &
+            GPID=$!
+            START=$(date +%s)
+            LAST_SIZE=0
+            LAST_CHANGE=$START
+            while kill -0 "$GPID" 2>/dev/null; do
+              sleep 10
+              NOW=$(date +%s)
+              SIZE=$(stat -c%s gradle-build.log 2>/dev/null || echo 0)
+              if [ "$SIZE" != "$LAST_SIZE" ]; then
+                LAST_SIZE=$SIZE
+                LAST_CHANGE=$NOW
+              fi
+              if [ $((NOW - START)) -gt $MAX ]; then
+                echo "==== attempt ran longer than ${MAX}s - stopping it ===="
+                kill_gradle
+                return 124
+              fi
+              if [ $((NOW - LAST_CHANGE)) -gt $STALL ]; then
+                echo "==== no Gradle output for ${STALL}s (stalled download?) - stopping it ===="
+                kill_gradle
+                return 124
+              fi
+            done
+            wait "$GPID"
+            return $?
+          }
+
+          code=1
+          for attempt in 1 2 3 4 5; do
+            echo "==== Gradle build attempt $attempt/5 ===="
+            run_gradle
+            code=$?
+            if [ $code -eq 0 ]; then
+              break
+            fi
+            kill_gradle
+            if [ $code -eq 124 ] || grep -qE "429|Too Many Requests|Connection reset|Read timed out|SocketTimeout|connect timed out|Could not resolve|Unable to load Maven meta-data|Could not GET|Could not HEAD" gradle-build.log; then
+              echo "==== Attempt $attempt hit a rate-limit or network stall (exit $code); retrying in 30s ===="
+              sleep 30
+            else
+              echo "==== Attempt $attempt failed with a non-network error; stopping ===="
+              break
+            fi
+          done
+          if [ $code -ne 0 ]; then
+            echo "==== BUILD FAILED (exit $code) ===="
+            tail -n 200 gradle-build.log
+            echo "==== KOTLIN ERRORS ===="
+            grep -E "^e: " gradle-build.log | head -n 40
+            grep -E "^e: " gradle-build.log | head -n 40 | sed -E 's/^e: (.+): \(([0-9]+), ([0-9]+)\): (.*)/::error file=\1,line=\2,col=\3::\4/' || true
+          fi
+          exit $code
+
+      - name: Collect release APKs
+        run: |
+          OUT=app/build/outputs/apk/release
+          echo "==== release output files ===="
+          ls -la "$OUT"
+          echo "==== release output-metadata.json ===="
+          cat "$OUT/output-metadata.json" 2>/dev/null || echo "(no output-metadata.json)"
+          APK_ARM64=$(ls "$OUT" 2>/dev/null | grep -E 'arm64-v8a.*\.apk$' | head -n1 || true)
+          APK_ARM32=$(ls "$OUT" 2>/dev/null | grep -E 'armeabi-v7a.*\.apk$' | head -n1 || true)
+          APK_UNIVERSAL=$(ls "$OUT" 2>/dev/null | grep -E 'universal.*\.apk$' | head -n1 || true)
+          if [ -z "$APK_UNIVERSAL" ] && [ -f "$OUT/app-release.apk" ]; then
+            APK_UNIVERSAL=app-release.apk
+          fi
+          {
+            echo "APK_ARM64=$APK_ARM64"
+            echo "APK_ARM32=$APK_ARM32"
+            echo "APK_UNIVERSAL=$APK_UNIVERSAL"
+          } >> "$GITHUB_ENV"
+          echo "armv8=[$APK_ARM64] armv7=[$APK_ARM32] universal=[$APK_UNIVERSAL]"
+
+      - name: Verify release APKs are signed
+        run: |
+          if [ -z "$APK_UNIVERSAL" ]; then
+            echo "::error::Release APK is missing - signing was not configured. Check the SIGNING_KEY / ALIAS / KEY_STORE_PASSWORD / KEY_PASSWORD secrets, and that the ABI splits still produce a universal APK."
+            exit 1
+          fi
+          for f in "$APK_ARM64" "$APK_ARM32" "$APK_UNIVERSAL"; do
+            if [ -z "$f" ]; then
+              echo "::error::A release APK is missing - expected one per ABI plus a universal APK."
+              exit 1
+            fi
+            size=$(stat -c%s "app/build/outputs/apk/release/$f")
+            echo "$f = $size bytes"
+            if [ "$size" -lt 1000000 ]; then
+              echo "::error::$f is only $size bytes - signing was probably not configured."
+              exit 1
+            fi
+          done
+          ls -la app/build/outputs/apk/release/
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: |
+            gradle-build.log
+            gradle-test-*.log
+          if-no-files-found: ignore
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: zeroplay-apk
+          path: |
+            app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Publish test APKs to build branch
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          OUT="$PWD/app/build/outputs/apk/release"
+          LIMIT=104000000
+          STAGE="$RUNNER_TEMP/build-branch"
+          rm -rf "$STAGE" && mkdir -p "$STAGE"
+          COUNT=0
+          for spec in \
+            "$APK_UNIVERSAL=zeroplay.apk" \
+            "$APK_ARM64=zeroplay-arm64-v8a.apk" \
+            "$APK_ARM32=zeroplay-armeabi-v7a.apk"
+          do
+            SRC="${spec%%=*}"
+            DST="${spec#*=}"
+            if [ -z "$SRC" ] || [ ! -f "$OUT/$SRC" ]; then
+              echo "::warning::$DST: no source APK found, skipped."
+              continue
+            fi
+            SIZE=$(stat -c%s "$OUT/$SRC")
+            if [ "$SIZE" -ge "$LIMIT" ]; then
+              echo "::warning::$DST is $((SIZE / 1048576)) MB - over GitHub's 100 MB file limit, not put on the build branch. Download it from the 'continuous' release instead."
+              continue
+            fi
+            cp "$OUT/$SRC" "$STAGE/$DST"
+            echo "build branch: $DST ($((SIZE / 1048576)) MB)"
+            COUNT=$((COUNT + 1))
+          done
+          if [ "$COUNT" -eq 0 ]; then
+            echo "Nothing small enough for the build branch; the APKs are on the continuous release and in the artifacts."
+            exit 0
+          fi
+          cd "$STAGE"
+          git init -q
+          git checkout -q --orphan build
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "build: update test APKs $(date -u +%Y%m%d%H%M)"
+          for i in 1 2 3; do
+            git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" build && break
+            echo "build-branch push attempt $i failed, retrying in 10s..."
+            sleep 10
+          done || true
+
+      - name: Publish test APK to continuous release
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER_NAME=$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)
+          VER_CODE=$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -n1)
+          REL_TITLE="Continuous build"
+          if [ -n "$VER_NAME" ]; then
+            REL_TITLE="Continuous build — v$VER_NAME"
+          fi
+          SHORT_SHA="${GITHUB_SHA::7}"
+          REL_NOTES="Version: ${VER_NAME:-unknown} (build ${VER_CODE:-unknown}, commit $SHORT_SHA). Signed test APKs, auto-built from main. zeroplay-signed.apk is the universal build; the arm64-v8a / armeabi-v7a ones are smaller and for that processor type only."
+          cp "app/build/outputs/apk/release/$APK_UNIVERSAL" zeroplay-signed.apk
+          cp "app/build/outputs/apk/release/$APK_ARM64" zeroplay-arm64-v8a.apk
+          cp "app/build/outputs/apk/release/$APK_ARM32" zeroplay-armeabi-v7a.apk
+          if gh release view continuous --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            for i in 1 2 3; do
+              gh release upload continuous zeroplay-signed.apk zeroplay-arm64-v8a.apk zeroplay-armeabi-v7a.apk --repo "$GITHUB_REPOSITORY" --clobber && break
+              echo "continuous upload attempt $i failed (often a transient race with a concurrent build), retrying..."
+              sleep 5
+            done
+            gh release edit continuous --repo "$GITHUB_REPOSITORY" \
+              --title "$REL_TITLE" --notes "$REL_NOTES" || true
+          else
+            gh release create continuous zeroplay-signed.apk zeroplay-arm64-v8a.apk zeroplay-armeabi-v7a.apk --repo "$GITHUB_REPOSITORY" \
+              --title "$REL_TITLE" \
+              --notes "$REL_NOTES" || true
+          fi
+
+      - name: Refuse unconfirmed main release
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release == 'true' && github.event.inputs.confirm_release != 'CONFIRM-RELEASE'
+        run: |
+          echo "::warning title=Main release refused::A main release was requested but NOT published: the 'confirm_release' input must be set to exactly CONFIRM-RELEASE. Nothing was released - the continuous pre-release is unaffected."
+
+      - name: Publish main release (manual only)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release == 'true' && github.event.inputs.confirm_release == 'CONFIRM-RELEASE'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="${{ github.event.inputs.version }}"
+          TAG="v${VERSION:-0.1.0}"
+          cp "app/build/outputs/apk/release/$APK_UNIVERSAL" zeroplay.apk
+          cp "app/build/outputs/apk/release/$APK_ARM64" zeroplay-arm64-v8a.apk
+          cp "app/build/outputs/apk/release/$APK_ARM32" zeroplay-armeabi-v7a.apk
+          NOTES=""
+          if [ -f CHANGELOG.md ]; then
+            NOTES=$(awk -v v="$VERSION" '$0 == "## " v {p=1; next} /^## / {p=0} p' CHANGELOG.md | sed -e 's/[[:space:]]*$//' | cat -s)
+          fi
+          if [ -z "$NOTES" ]; then
+            NOTES="Signed release APK."
+            echo "No CHANGELOG.md section found for $VERSION; using the default notes."
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            for i in 1 2 3; do
+              gh release upload "$TAG" zeroplay.apk zeroplay-arm64-v8a.apk zeroplay-armeabi-v7a.apk --repo "$GITHUB_REPOSITORY" --clobber && break
+              echo "release upload attempt $i failed (often a transient race with a concurrent build), retrying..."
+              sleep 5
+            done
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "ZeroPlay $VERSION" --notes "$NOTES" || true
+          else
+            gh release create "$TAG" zeroplay.apk zeroplay-arm64-v8a.apk zeroplay-armeabi-v7a.apk --repo "$GITHUB_REPOSITORY" \
+              --title "ZeroPlay $VERSION" \
+              --notes "$NOTES" || true
+          fi
+          REL_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .id 2>/dev/null || true)
+          if [ -n "$REL_ID" ]; then
+            for spec in \
+              "zeroplay.apk=ZeroPlay Android & TV Universal" \
+              "zeroplay-arm64-v8a.apk=ZeroPlay Android & TV 64-bit (arm64-v8a)" \
+              "zeroplay-armeabi-v7a.apk=ZeroPlay Android & TV 32-bit (armeabi-v7a)"
+            do
+              FILE="${spec%%=*}"
+              LABEL="${spec#*=}"
+              ASSET_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/$REL_ID/assets" \
+                --jq ".[] | select(.name==\"$FILE\") | .id" 2>/dev/null | head -n1 || true)
+              if [ -n "$ASSET_ID" ]; then
+                gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" \
+                  -f label="$LABEL" --jq '"asset label: " + .name + " -> " + .label' || true
+              fi
+            done
+          fi

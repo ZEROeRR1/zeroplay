@@ -1,0 +1,1578 @@
+package com.zeroplay.app.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.navigation.NavHostController
+import coil.compose.AsyncImage
+import com.zeroplay.app.ZeroPlayApp
+import com.zeroplay.app.data.MediaType
+import com.zeroplay.app.data.ProviderConfig
+import com.zeroplay.app.i18n.I18n
+import com.zeroplay.app.i18n.tr
+import com.zeroplay.app.manga.MangaProvider
+import com.zeroplay.app.providers.ContentProvider
+import com.zeroplay.app.manga.MangaProgress
+import com.zeroplay.app.manga.MangaRecord
+import com.zeroplay.app.manga.MangaStore
+import com.zeroplay.app.tv.TvUi
+import com.zeroplay.app.tv.tvPress
+import com.zeroplay.app.ui.ExtensionIcons
+import com.zeroplay.app.ui.PosterLoader
+import com.zeroplay.app.ui.components.EmptyState
+import com.zeroplay.app.ui.components.GlassSearchField
+import com.zeroplay.app.ui.navigation.LocalTaskbarInset
+import com.zeroplay.app.ui.navigation.Routes
+import com.zeroplay.app.ui.rememberVisibleItems
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+private fun genreMatches(itemGenres: List<String>, tag: String): Boolean {
+    val want = tag.trim().lowercase()
+    if (want.isEmpty()) return true
+    if (itemGenres.isEmpty()) return true
+    return itemGenres.any { g ->
+        val ng = g.trim().lowercase()
+        ng == want || ng.contains(want) || want.contains(ng)
+    }
+}
+
+@Composable
+fun MangaScreen(nav: NavHostController, initialQuery: String = "", initialGenre: String = "", initialEngine: String = "") {
+    val context = LocalContext.current
+    val app = context.applicationContext as ZeroPlayApp
+    val all by app.providers.providers.collectAsState()
+    var mangaTab by rememberSaveable { mutableStateOf("manga") }
+    val wantNovel = mangaTab == "novel"
+    fun isNovelEngineId(id: String): Boolean =
+        com.zeroplay.app.manga.MangaExtensionManager.isNovelId(id) ||
+            com.zeroplay.app.lnreader.LnReaderProvider.isLnReaderId(id) ||
+            com.zeroplay.app.kotatsu.fork.ForkRegistry.isForkNovelId(id) ||
+            com.zeroplay.app.sora.SoraMangaProvider.isSoraNovelId(id)
+    val engines = remember(all, wantNovel) {
+        all.filter { p ->
+            val base = p is MangaProvider ||
+                p is com.zeroplay.app.sora.SoraMangaProvider ||
+                p is com.zeroplay.app.cs3.Cs3MangaProvider ||
+                p is com.zeroplay.app.lnreader.LnReaderProvider ||
+                p.config.type == com.zeroplay.app.data.ProviderType.ANYMEX_MANGA ||
+                (p.config.type == com.zeroplay.app.data.ProviderType.UNIVERSAL &&
+                    com.zeroplay.app.providers.UniversalScraper.isImageMode(p.config))
+            base && isNovelEngineId(p.config.id) == wantNovel
+        }
+    }
+    val engineKey = remember(engines) { engines.joinToString(",") { it.config.id } }
+
+    val rev = rememberMangaRevision()
+    val library = remember(rev) { MangaStore.library() }
+    val progress = remember(rev, wantNovel) {
+        MangaStore.progress().filter { isNovelEngineId(it.providerId) == wantNovel }
+    }
+    // The engines the reader pinned to the top of Browse, and which row's pin
+    // control is currently showing (see the long-press in [EngineRow]).
+    val pinnedFlow = remember { app.store.pinnedMangaEnginesFlow() }
+    val pinned by pinnedFlow.collectAsState(initial = emptySet())
+    var pinReveal by remember { mutableStateOf<String?>(null) }
+
+    var query by rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
+    // A tracker manga shelf lands here with the title already typed: apply a
+    // fresh query argument (a second tap re-uses this page with new args).
+    LaunchedEffect(initialQuery) {
+        if (initialQuery.isNotBlank() && initialQuery != query) query = initialQuery
+    }
+    // A genre-chip tap lands here with the tag armed (see Routes.mangaSearch):
+    // the grid below then holds only tag-holders, never title matches.
+    var genre by rememberSaveable(initialGenre) { mutableStateOf(initialGenre) }
+    LaunchedEffect(initialGenre) {
+        if (initialGenre.isNotBlank() && initialGenre != genre) genre = initialGenre
+    }
+    // Which engine's own lists to browse / search: "" means every installed one.
+    // A chip's Search entry pre-picks the title's own engine here.
+    var enginePick by rememberSaveable(initialEngine) { mutableStateOf(initialEngine) }
+    LaunchedEffect(initialEngine) {
+        if (initialEngine.isNotBlank()) {
+            mangaTab = if (isNovelEngineId(initialEngine)) "novel" else "manga"
+        }
+    }
+    LaunchedEffect(initialEngine) {
+        if (initialEngine.isNotBlank() && initialEngine != enginePick) enginePick = initialEngine
+    }
+    var engineFilter by rememberSaveable { mutableStateOf("") }
+    // Shown when "Clear all" is tapped on the reading history.
+    var confirmClearReading by remember { mutableStateOf(false) }
+    val searchVm: MangaSearchViewModel = viewModel()
+    var results by searchVm::results
+    var searching by searchVm::searching
+    // Engines that have not answered the current query yet — the grid fills
+    // per answer (see below) and this counts the stragglers for the footer.
+    var enginesLeft by searchVm::enginesLeft
+
+    val scope = rememberCoroutineScope()
+    var verifyTick by remember { mutableStateOf(0) }
+    // Pending "open this engine's site" question (see SiteOpenDialog): the
+    // globe asks first, then opens the WebView or the device browser.
+    var verifySiteAsk by remember { mutableStateOf<SiteAsk?>(null) }
+    val verifyLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        searchVm.lastKey = null
+        verifyTick++
+    }
+    // Opens one engine's site for its Cloudflare check. The chain ends at the
+    // engine's own pages, so an extension that will not load still resolves.
+    val openEngineVerify: (ContentProvider) -> Unit = { engine ->
+        scope.launch {
+            val site = withContext(Dispatchers.IO) {
+                runCatching { webUrlChain(engine) }.getOrNull()
+            }
+            if (site.isNullOrBlank()) {
+                android.widget.Toast.makeText(
+                    context,
+                    I18n.t("Couldn't determine this extension's site"),
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            } else {
+                val host = runCatching { java.net.URI(site).host?.lowercase() }.getOrNull()
+                verifySiteAsk = SiteAsk(site, host, engine.config.name, engine.config.id)
+            }
+        }
+    }
+    verifySiteAsk?.let { ask ->
+        SiteOpenDialog(
+            ask = ask,
+            onWebView = { a ->
+                verifyLauncher.launch(
+                    Intent(context, com.zeroplay.app.web.WebViewActivity::class.java)
+                        .apply {
+                            putExtra("url", a.site)
+                            putExtra("title", "Verify: " + (a.host ?: a.title))
+                            putExtra("providerId", a.providerId)
+                            putExtra("autoCloseWhenCloudflarePassed", true)
+                            if (a.host != null) putExtra("verifyHost", a.host)
+                        }
+                )
+            },
+            // Through the same launcher, so coming back re-asks the engines
+            // (see verifyLauncher above) exactly like the WebView path.
+            onBrowser = { a ->
+                verifyLauncher.launch(
+                    Intent(Intent.ACTION_VIEW, Uri.parse(a.site)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+            },
+            onClose = { verifySiteAsk = null },
+        )
+    }
+    val typed = query.trim()
+    // Blank here means a plain keyword search, exactly as before.
+    val genreTag = genre.trim()
+
+    // The engines this question asks ("" = every installed manga engine).
+    val searchTargets = remember(engines, enginePick) {
+        engines.filter { enginePick.isBlank() || it.config.id == enginePick }
+    }
+    val searchKey = typed + "\n" + genreTag + "\n" + enginePick + "\n" + engineKey
+
+    // Page 2+ of the same question, per engine, appended under the page-1
+    // rows when the reader reaches the end (see the load-more footer below).
+    // An engine that answers a page CLEAN-empty has no more pages and is
+    // skipped; an engine whose page FAILS (timeout, exception, Cloudflare
+    // wall) keeps its cursor and counts a strike — retired only after 3
+    // consecutive failures — so one bad moment never ends the scroll.
+    // Engines still on page 1 are skipped (their next page does not exist
+    // yet), which also lets this run while page-1 stragglers are still
+    // answering instead of waiting on the slowest engine.
+    fun loadMore() {
+        val tag = genreTag
+        val targets = searchTargets.filter {
+            searchVm.pagesDone[it.config.id] != true && searchVm.nextPage.containsKey(it.config.id)
+        }
+        if (targets.isEmpty() || searchVm.loadingMore) return
+        searchVm.loadingMore = true
+        scope.launch {
+            try {
+                coroutineScope {
+                    targets.forEach { p ->
+                        launch {
+                            val id = p.config.id
+                            try {
+                                val page = searchVm.nextPage[id] ?: 2
+                                val keyword = typed.ifBlank { tag }
+                                val found = withTimeoutOrNull(25_000L) {
+                                    runCatching {
+                                        if (tag.isNotBlank()) {
+                                            (p as? com.zeroplay.app.manga.MangaProvider)?.searchByGenre(tag, page)
+                                                ?: p.search(keyword, page)
+                                        } else p.search(typed, page)
+                                    }.getOrNull()
+                                }
+                                if (found == null) {
+                                    // Failed, not empty: keep the cursor for a
+                                    // later pass, third consecutive strike ends.
+                                    val fails = (searchVm.pageFails[id] ?: 0) + 1
+                                    searchVm.pageFails[id] = fails
+                                    if (fails >= 3) searchVm.pagesDone[id] = true
+                                    return@launch
+                                }
+                                val kept = if (tag.isNotBlank()) found.filter { genreMatches(it.genres, tag) }
+                                else found
+                                if (kept.isEmpty()) {
+                                    searchVm.pagesDone[id] = true
+                                } else {
+                                    results = (results + kept).distinctBy { it.uniqueId }
+                                    searchVm.nextPage[id] = page + 1
+                                    searchVm.pageFails[id] = 0
+                                }
+                            } catch (_: Exception) {
+                                val fails = (searchVm.pageFails[id] ?: 0) + 1
+                                searchVm.pageFails[id] = fails
+                                if (fails >= 3) searchVm.pagesDone[id] = true
+                            }
+                        }
+                    }
+                }
+            } finally {
+                searchVm.loadingMore = false
+            }
+        }
+    }
+
+    LaunchedEffect(typed, genreTag, enginePick, engineKey, verifyTick) {
+        val tag = genreTag
+        if (typed.isBlank() && tag.isBlank()) {
+            results = emptyList()
+            searching = false
+            return@LaunchedEffect
+        }
+        // Back from a detail page with the same question: the rows survived
+        // in the view-model — keep them instead of asking every engine again.
+        if (searchKey == searchVm.lastKey && results.isNotEmpty()) return@LaunchedEffect
+        delay(450)
+        val targets = searchTargets
+        if (targets.isEmpty()) {
+            results = emptyList()
+            searching = false
+            return@LaunchedEffect
+        }
+        searchVm.lastKey = searchKey
+        searching = true
+        results = emptyList()
+        searchVm.nextPage.clear()
+        searchVm.pagesDone.clear()
+        searchVm.pageFails.clear()
+        // Every engine at once — each one is a separate site and they answer in
+        // parallel; the app's own gate keeps a big install from flooding the
+        // network (see ProviderGate). One engine throwing must not empty the
+        // whole result list, so each call is caught on its own. Each call is
+        // also bounded: one hung site used to hold the whole await forever, so
+        // a genre tap sat on "Asking your engines…" and never showed anything.
+        //
+        // Results stream in per engine: each answer is appended the moment it
+        // lands instead of waiting for every engine (the "All shows nothing
+        // while one engine hangs" report) — the grid keeps filling as the
+        // user scrolls, and the spinner only owns the screen while NOTHING
+        // has arrived yet.
+        enginesLeft = targets.size
+        coroutineScope {
+            targets.forEach { p ->
+                launch {
+                    try {
+                        val keyword = typed.ifBlank { tag }
+                        val found = withTimeoutOrNull(25_000L) {
+                            runCatching {
+                                if (tag.isNotBlank()) {
+                                    (p as? com.zeroplay.app.manga.MangaProvider)?.searchByGenre(tag, 1)
+                                        ?: p.search(keyword, 1)
+                                } else p.search(typed, 1)
+                            }.getOrNull()
+                        }
+                        if (found == null) {
+                            val id = p.config.id
+                            val fails = (searchVm.pageFails[id] ?: 0) + 1
+                            searchVm.pageFails[id] = fails
+                            if (fails >= 3) searchVm.pagesDone[id] = true
+                            else searchVm.nextPage[id] = 1
+                            return@launch
+                        }
+                        val kept = if (tag.isNotBlank()) found.filter { genreMatches(it.genres, tag) }
+                        else found
+                        if (kept.isNotEmpty()) {
+                            results = (results + kept).distinctBy { it.uniqueId }
+                            searchVm.nextPage[p.config.id] = 2
+                            searchVm.pageFails[p.config.id] = 0
+                        } else {
+                            searchVm.pagesDone[p.config.id] = true
+                        }
+                    } finally {
+                        // A restarted query cancels these children: their
+                        // finally must not eat the new run's own count.
+                        if (isActive) {
+                            enginesLeft--
+                            if (enginesLeft <= 0) searching = false
+                        }
+                    }
+                }
+            }
+        }
+        searching = false
+    }
+
+    val visibleResults = rememberVisibleItems(results)
+
+    val mangaQueryActive = typed.isNotBlank() || genreTag.isNotBlank()
+    val mangaGridKeys = buildList {
+        add("manga-header")
+        if (mangaQueryActive) {
+            add("manga-engines")
+            if (searching && results.isEmpty()) add("manga-searching")
+            else if (results.isEmpty()) add("manga-no-results")
+            else {
+                visibleResults.forEach { add("res-" + it.uniqueId) }
+                if (searching) add("manga-searching-more")
+                if (searchTargets.any { searchVm.pagesDone[it.config.id] != true }) add("manga-load-more")
+            }
+        }
+        if (progress.isNotEmpty()) add("manga-continue")
+        if (library.isNotEmpty()) {
+            add("manga-lib-head")
+            library.forEach { add("lib-" + it.key) }
+        }
+        add("manga-browse")
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = TvUi.gridMinFor(104)),
+        state = com.zeroplay.app.ui.components.keptGridState("manga:$typed|$genreTag|$enginePick|$engineKey", itemKeys = mangaGridKeys),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = LocalTaskbarInset.current + 16.dp,
+        ),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item(key = "manga-header", span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                Text(
+                    if (wantNovel) tr("Novel") else tr("Manga"),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    if (engines.isEmpty()) tr("No manga engines installed yet.")
+                    else if (progress.isEmpty() && library.isEmpty())
+                        tr("Follow a title to keep it here, and pick up where you left off.")
+                    else tr("Continue reading, your library, and your engines' own lists."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EngineChip(
+                        (if (wantNovel) tr("Novel") else tr("Manga")) + " (" + engines.size + ")",
+                        true
+                    ) { }
+                    EngineChip(
+                        if (wantNovel) tr("Manga") else tr("Novel"),
+                        false
+                    ) { mangaTab = if (wantNovel) "manga" else "novel" }
+                }
+                Spacer(Modifier.height(12.dp))
+                GlassSearchField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = if (wantNovel) tr("Search every novel engine") else tr("Search every manga engine"),
+                    trailing = {
+                        // A walled engine answers searches with nothing — the
+                        // same Cloudflare check the catalog header's globe
+                        // passes, here for global and tag search. One engine
+                        // picked means that engine; All means a picker.
+                        var verifyMenu by remember { mutableStateOf(false) }
+                        IconButton(onClick = {
+                            val picked = searchTargets.firstOrNull { it.config.id == enginePick }
+                            if (picked != null) openEngineVerify(picked)
+                            else verifyMenu = true
+                        }) {
+                            Icon(
+                                Icons.Filled.Public,
+                                contentDescription = tr("Verify an engine's site"),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = verifyMenu,
+                            onDismissRequest = { verifyMenu = false },
+                        ) {
+                            searchTargets.forEach { engine ->
+                                DropdownMenuItem(
+                                    text = { Text(engine.config.name) },
+                                    onClick = {
+                                        verifyMenu = false
+                                        openEngineVerify(engine)
+                                    },
+                                )
+                            }
+                        }
+                    },
+                )
+                // The armed tag (see above): clearing it drops back to the
+                // plain keyword search.
+                if (genreTag.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                            ) {
+                                Text(
+                                    tr("Tag") + ": " + genreTag,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                IconButton(onClick = { genre = "" }, modifier = Modifier.size(24.dp)) {
+                                    Icon(Icons.Filled.Close, contentDescription = tr("Clear tag"))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (engines.isEmpty()) {
+            item(key = "manga-no-engines", span = { GridItemSpan(maxLineSpan) }) {
+                EmptyState(
+                    title = tr("No manga engines yet"),
+                    subtitle = tr(
+                        "Add a manga repo in Extensions (the Keiyoushi index works out of " +
+                            "the box) and its extensions install like any other — then " +
+                            "their titles show up here."
+                    ),
+                    actionLabel = tr("Open Extensions"),
+                    action = { Routes.navigateTab(nav, Routes.EXTENSIONS) },
+                )
+            }
+            return@LazyVerticalGrid
+        }
+
+        if (typed.isNotBlank() || genreTag.isNotBlank()) {
+            item(key = "manga-engines", span = { GridItemSpan(maxLineSpan) }) {
+                EngineChips(
+                    engines = engines.map { it.config.id to it.config.name },
+                    picked = enginePick,
+                    onPick = { enginePick = it },
+                )
+            }
+            if (searching && results.isEmpty()) {
+                item(key = "manga-searching", span = { GridItemSpan(maxLineSpan) }) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(Modifier.size(28.dp))
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                tr("Asking your engines…"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else if (results.isEmpty()) {
+                item(key = "manga-no-results", span = { GridItemSpan(maxLineSpan) }) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            tr("Nothing found — the site may be blocking or down."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                items(visibleResults, key = { "res-" + it.uniqueId }) { item ->
+                    MangaPosterCard(
+                        posterUrl = item.posterUrl,
+                        title = item.title,
+                        subtitle = engineName(engines, item.providerId),
+                        providerId = item.providerId,
+                        onClick = {
+                            Routes.safeNavigate(
+                                nav,
+                                if (engines.firstOrNull { it.config.id == item.providerId }?.config?.type ==
+                                    com.zeroplay.app.data.ProviderType.UNIVERSAL
+                                ) {
+                                    Routes.detail(
+                                        item.providerId, item.type, item.id,
+                                        item.title, item.posterUrl, item.rawType,
+                                    )
+                                } else {
+                                    Routes.mangaDetail(item.providerId, item.id, item.title, item.posterUrl)
+                                },
+                            )
+                        },
+                    )
+                }
+                if (searching) {
+                    item(key = "manga-searching-more", span = { GridItemSpan(maxLineSpan) }) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (enginesLeft > 0) I18n.t("%s engines still answering…")
+                                    .replace("%s", enginesLeft.toString())
+                                else tr("Asking other engines…"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                val queryActive = typed.isNotBlank() || genreTag.isNotBlank()
+                val moreLeft = searchTargets.any { searchVm.pagesDone[it.config.id] != true }
+                if (queryActive && moreLeft) {
+                    item(key = "manga-load-more", span = { GridItemSpan(maxLineSpan) }) {
+                        LaunchedEffect(visibleResults.size) {
+                            if (!searchVm.loadingMore) loadMore()
+                        }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (searchVm.loadingMore) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            TextButton(onClick = { loadMore() }) {
+                                Text(
+                                    if (searchVm.loadingMore) tr("Loading more…") else tr("Load more"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            return@LazyVerticalGrid
+        }
+
+        if (progress.isNotEmpty()) {
+            item(key = "manga-continue", span = { GridItemSpan(maxLineSpan) }) {
+                MangaSection(
+                    title = tr("Continue reading"),
+                    count = progress.size,
+                    action = tr("Clear all") to { confirmClearReading = true },
+                ) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(progress, key = { "prog-" + it.mangaKey }) { p ->
+                            ContinueCard(
+                                progress = p,
+                                // The cover resumes reading; the title opens the
+                                // detail page (see ContinueCard).
+                                onCoverClick = {
+                                    Routes.safeNavigate(
+                                        nav,
+                                        Routes.readingRoute(
+                                            p.providerId, p.mangaUrl, p.chapterUrl, p.title, p.posterUrl,
+                                        )
+                                    )
+                                },
+                                onTitleClick = {
+                                    Routes.safeNavigate(
+                                        nav,
+                                        Routes.mangaDetail(p.providerId, p.mangaUrl, p.title, p.posterUrl),
+                                    )
+                                },
+                                onDelete = { MangaStore.clearProgress(p.mangaKey) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // NOTE: no "In your library" row here on purpose. Followed manga
+        // already live under My Stuff → Library → Manga; duplicating them
+        // above the engines only pushed Browse (and its engine search) down.
+
+        item(key = "manga-browse", span = { GridItemSpan(maxLineSpan) }) {
+            MangaSection(title = tr("Browse"), count = engines.size) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassSearchField(
+                        value = engineFilter,
+                        onValueChange = { engineFilter = it },
+                        placeholder = tr("Search %s installed engines…")
+                            .replace("%s", engines.size.toString()),
+                        height = 44.dp,
+                    )
+                    val listed = if (engineFilter.isBlank()) engines
+                    else engines.filter { it.config.name.contains(engineFilter, ignoreCase = true) }
+                    val shownEngines = if (pinned.isEmpty()) listed
+                    else listed.sortedByDescending { it.config.id in pinned }
+                    if (shownEngines.isEmpty()) {
+                        Text(
+                            tr("No installed engine matches that name."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    }
+                    var expandedPacks by remember { mutableStateOf(setOf<String>()) }
+                    val packs = remember(shownEngines) {
+                        val order = LinkedHashMap<String, MutableList<ContentProvider>>()
+                        for (p in shownEngines) {
+                            order.getOrPut(p.config.url.ifBlank { p.config.id }) { ArrayList() } += p
+                        }
+                        order.values.toList()
+                    }
+                    packs.forEach { g ->
+                        if (g.size <= 1) {
+                            val p = g[0]
+                            EngineRow(
+                                engine = p,
+                                nav = nav,
+                                pinned = p.config.id in pinned,
+                                revealPin = pinReveal == p.config.id,
+                                onRevealPin = { pinReveal = if (pinReveal == p.config.id) null else p.config.id },
+                                onTogglePin = {
+                                    val next = pinned.toMutableSet().apply {
+                                        if (!add(p.config.id)) remove(p.config.id)
+                                    }
+                                    pinReveal = null
+                                    scope.launch {
+                                        runCatching { app.store.setPinnedMangaEngines(next) }
+                                    }
+                                },
+                            )
+                        } else {
+                            val key = g[0].config.url.ifBlank { g[0].config.id }
+                            val open = key in expandedPacks
+                            EnginePackRow(
+                                name = packDisplayName(g.map { it.config.name }),
+                                count = g.size,
+                                open = open,
+                                onToggle = {
+                                    expandedPacks = if (open) expandedPacks - key else expandedPacks + key
+                                },
+                                engine = g[0],
+                            )
+                            if (open) {
+                                g.forEach { p ->
+                                    EngineRow(
+                                        engine = p,
+                                        nav = nav,
+                                        pinned = p.config.id in pinned,
+                                        revealPin = pinReveal == p.config.id,
+                                        onRevealPin = { pinReveal = if (pinReveal == p.config.id) null else p.config.id },
+                                        onTogglePin = {
+                                            val next = pinned.toMutableSet().apply {
+                                                if (!add(p.config.id)) remove(p.config.id)
+                                            }
+                                            pinReveal = null
+                                            scope.launch {
+                                                runCatching { app.store.setPinnedMangaEngines(next) }
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmClearReading) {
+        AlertDialog(
+            onDismissRequest = { confirmClearReading = false },
+            title = { Text(tr("Clear reading history?")) },
+            text = {
+                Text(
+                    I18n.t(
+                        "The reading position of %s title is forgotten. The titles you " +
+                            "follow and their chapter lists are kept."
+                    ).replace("%s", progress.size.toString())
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearReading = false
+                    progress.forEach { MangaStore.clearProgress(it.mangaKey) }
+                }) { Text(tr("Clear"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearReading = false }) { Text(tr("Cancel")) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun EngineRow(
+    engine: ContentProvider,
+    nav: NavHostController,
+    pinned: Boolean,
+    revealPin: Boolean,
+    onRevealPin: () -> Unit,
+    onTogglePin: () -> Unit,
+) {
+    val providerId = engine.config.id
+    val name = engine.config.name
+    val catalogRawType = if (engine.config.type == com.zeroplay.app.data.ProviderType.UNIVERSAL) "" else "manga"
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // Read here (a composable position) — `tr` cannot be called from inside a
+    // click lambda, and this label is needed by one.
+    val popularLabel = tr("Popular")
+    val latestLabel = tr("Latest")
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        // A pinned engine wears the accent so the top of the list explains
+        // itself: a row that floated up has to say why it is there.
+        color = if (pinned) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .pointerInput(providerId, revealPin) {
+                    holdOrTap(
+                        onHold = onRevealPin,
+                        onTap = {
+                            if (revealPin) onRevealPin()
+                            else openCatalog(
+                                nav, providerId, name, "popular", popularLabel, catalogRawType,
+                            )
+                        },
+                    )
+                }
+                .tvPress(previewPass = false, onClick = {
+                    if (revealPin) onRevealPin()
+                    else openCatalog(
+                        nav, providerId, name, "popular", popularLabel, catalogRawType,
+                    )
+                })
+                .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MangaIcon(engine.config, size = 44.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    com.zeroplay.app.ui.components.LangTag(
+                        com.zeroplay.app.ui.SourceLangs.codeOf(engine),
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                }
+                Row(
+                    Modifier.padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    EngineAction(popularLabel) {
+                        openCatalog(nav, providerId, name, "popular", popularLabel, catalogRawType)
+                    }
+                    EngineAction(latestLabel) {
+                        openCatalog(nav, providerId, name, "latest", latestLabel, catalogRawType)
+                    }
+                }
+            }
+            if (revealPin) {
+                IconButton(onClick = onTogglePin) {
+                    Icon(
+                        Icons.Filled.PushPin,
+                        contentDescription = tr(if (pinned) "Unpin" else "Pin above the others"),
+                        tint = if (pinned) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(onClick = onRevealPin) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = tr("Done"),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            } else if (pinned) {
+                Icon(
+                    Icons.Filled.PushPin,
+                    contentDescription = tr("Pinned"),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .size(15.dp),
+                )
+            }
+            var siteAsk by remember { mutableStateOf<SiteAsk?>(null) }
+            siteAsk?.let { ask ->
+                SiteOpenDialog(
+                    ask = ask,
+                    onWebView = { a ->
+                        context.startActivity(
+                            Intent(
+                                context,
+                                com.zeroplay.app.web.WebViewActivity::class.java,
+                            ).apply {
+                                putExtra("url", a.site)
+                                putExtra("title", "Verify: " + (a.host ?: a.title))
+                                putExtra("providerId", a.providerId)
+                                putExtra("autoCloseWhenCloudflarePassed", true)
+                                if (a.host != null) putExtra("verifyHost", a.host)
+                            }
+                        )
+                    },
+                    onBrowser = { a ->
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(a.site)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                            )
+                        }
+                    },
+                    onClose = { siteAsk = null },
+                )
+            }
+            IconButton(
+                onClick = {
+                    scope.launch {
+                        val site = withContext(Dispatchers.IO) {
+                            runCatching { webUrlChain(engine) }.getOrNull()
+                        }
+                        if (site.isNullOrBlank()) {
+                            android.widget.Toast.makeText(
+                                context,
+                                I18n.t("Couldn't determine this extension's site"),
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        } else {
+                            val host = runCatching { java.net.URI(site).host?.lowercase() }.getOrNull()
+                            siteAsk = SiteAsk(site, host, name, providerId)
+                        }
+                    }
+                }
+            ) {
+                Icon(
+                    Icons.Filled.Public,
+                    contentDescription = tr("Open the site to pass its Cloudflare check"),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+/** One "open this manga site" question: the derived URL plus the labels the
+ *  dialog and both openers need. Internal so the detail screen asks it too. */
+internal data class SiteAsk(
+    val site: String,
+    val host: String?,
+    val title: String,
+    val providerId: String,
+)
+
+/** "Open in…" for a manga site: the in-app WebView (a normal open, keeping
+ *  the Cloudflare-verification extras) or the device browser (ACTION_VIEW —
+ *  the same as tapping any link on the phone). Internal so the detail screen
+ *  reuses it. */
+@Composable
+internal fun SiteOpenDialog(
+    ask: SiteAsk,
+    onWebView: (SiteAsk) -> Unit,
+    onBrowser: (SiteAsk) -> Unit,
+    onClose: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(tr("Open site in…")) },
+        text = { Text(ask.site) },
+        confirmButton = {
+            TextButton(onClick = { onBrowser(ask); onClose() }) { Text(tr("Browser")) }
+        },
+        dismissButton = {
+            TextButton(onClick = { onWebView(ask); onClose() }) { Text(tr("WebView")) }
+        },
+    )
+}
+
+@Composable
+private fun EnginePackRow(
+    name: String,
+    count: Int,
+    open: Boolean,
+    onToggle: () -> Unit,
+    engine: ContentProvider,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle)
+                // The D-pad half, same as [EngineRow]: without this a remote
+                // could not expand a pack at all.
+                .tvPress(previewPass = false, onClick = onToggle)
+                .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MangaIcon(engine.config, size = 44.dp)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                name,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            // The count is the point of the pack: how many same-named
+            // sources this one file publishes.
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+            ) {
+                Text(
+                    count.toString(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            Icon(
+                if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = tr(if (open) "Collapse" else "Expand"),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
+/** The pack header wears the file's bare name: the " (8)" numbering an
+ *  install stamps on same-named sources is the file's own bookkeeping, not
+ *  a fact about the source — and neither is a " • host" suffix. */
+private val packCountSuffix = Regex("""\s*\(\d+\)\s*\z""")
+
+private fun packDisplayName(names: List<String>): String {
+    val first = names.firstOrNull().orEmpty()
+    val bare = packCountSuffix.replace(first, "").substringBefore(" • ").trim()
+    return bare.ifBlank { first }
+}
+
+private fun openCatalog(
+    nav: NavHostController,
+    providerId: String,
+    providerName: String,
+    catalogId: String,
+    title: String,
+    rawType: String = "manga",
+) {
+    // rawType "manga" is what makes CatalogScreen open the manga detail page for
+    // its items instead of the video one (see CatalogScreen). The engine itself
+    // tags its catalogs that way; here it is passed explicitly because this
+    // route is built by hand. Universal image scrapers are video providers that
+    // read manga sites, so their items open the video detail page (which routes
+    // image chapters to the webtoon reader).
+    Routes.safeNavigate(
+        nav,
+        Routes.catalog(
+            providerId = providerId,
+            catalogId = catalogId,
+            title = title,
+            providerName = providerName,
+            type = MediaType.SERIES,
+            rawType = rawType,
+        ),
+    )
+}
+
+@Composable
+private fun EngineAction(label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
+}
+
+/** The "All / <engine> / <engine>" row that scopes a search. */
+@Composable
+private fun EngineChips(
+    engines: List<Pair<String, String>>,
+    picked: String,
+    onPick: (String) -> Unit,
+) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item(key = "chip-all") {
+            EngineChip(tr("All"), picked.isEmpty()) { onPick("") }
+        }
+        items(engines, key = { it.first }) { (id, name) ->
+            EngineChip(name, picked == id) { onPick(if (picked == id) "" else id) }
+        }
+    }
+}
+
+@Composable
+private fun EngineChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        )
+    }
+}
+
+/** A shelf heading — the title, the count, an optional trailing action, and
+ *  whatever the shelf draws. */
+@Composable
+private fun MangaSection(
+    title: String,
+    count: Int,
+    /** A labelled action on the heading row (label to text, callback), e.g.
+     *  "Clear all" on the reading history. The text is read by the caller: it is
+     *  a plain String here so the heading stays a dumb layout. */
+    action: Pair<String, () -> Unit>? = null,
+    content: @Composable () -> Unit,
+) {
+    Column(Modifier.padding(top = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            if (action != null) {
+                TextButton(onClick = action.second) {
+                    Text(action.first, color = MaterialTheme.colorScheme.error)
+                }
+            }
+            Text(
+                count.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        content()
+    }
+}
+
+/**
+ * One "continue reading" card: the cover, the chapter, and the page pair.
+ *
+ * [onDelete] draws a small ✕ over the cover, which forgets this title's reading
+ * position (it does NOT un-follow the manga — that is the library's own button on
+ * the detail page). It is null wherever the card is a browsing surface rather
+ * than a history list.
+ */
+@Composable
+private fun ContinueCard(
+    progress: MangaProgress,
+    onCoverClick: () -> Unit,
+    /** Where the title + chapter lines go (the detail page); the cover by default. */
+    onTitleClick: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+) {
+    val goTitle = onTitleClick ?: onCoverClick
+    Column(
+        Modifier
+            .width(116.dp)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable(onClick = onCoverClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            MangaFallback(modifier = Modifier.size(28.dp))
+            AsyncImage(
+                model = PosterLoader.coverModel(progress.posterUrl, progress.providerId),
+                contentDescription = progress.title,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.66f)),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    Text(
+                        progress.pageLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (onDelete != null) {
+                // Over the cover's top-right corner, away from the title below
+                // and from the progress pill above: the two places a thumb lands
+                // when the user means "open this".
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .clickable(onClick = onDelete),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = tr("Remove from reading history"),
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
+        Text(
+            progress.title,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp).clickable(onClick = goTitle),
+        )
+        Text(
+            progress.chapterName,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 2.dp, end = 2.dp).clickable(onClick = goTitle),
+        )
+    }
+}
+
+/** A cover in a grid cell: artwork, title, engine, and an optional trailing
+ *  line (the reading position, on a library card). */
+@Composable
+private fun MangaPosterCard(
+    posterUrl: String?,
+    title: String,
+    subtitle: String,
+    badge: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    /** The extension this cover came from, when it is a manga extension: the
+     *  cover is then fetched through that extension's own client, which is what
+     *  these CDNs require (see [PosterLoader.coverModel]). */
+    providerId: String? = null,
+    onClick: () -> Unit,
+) {
+    Column(Modifier.clickable(onClick = onClick)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            MangaFallback(modifier = Modifier.size(28.dp))
+            AsyncImage(
+                model = PosterLoader.coverModel(posterUrl, providerId),
+                contentDescription = title,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+            if (trailing != null) {
+                Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) { trailing() }
+            }
+        }
+        // Shrink-to-fit: measures its own overflow and steps down until the
+        // full name fits (two lines at most) — never "Who Got Tran...".
+        var titleSize by remember(title) { mutableFloatStateOf(12f) }
+        Text(
+            title,
+            style = MaterialTheme.typography.bodySmall,
+            fontSize = titleSize.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { r ->
+                if (r.hasVisualOverflow && titleSize > 8f) titleSize -= 1f
+            },
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
+        )
+        badge?.invoke()
+        if (subtitle.isNotBlank()) {
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+            )
+        }
+    }
+}
+
+/** The glyph behind a cover that has not loaded (or never will). */
+@Composable
+private fun MangaFallback(modifier: Modifier = Modifier) {
+    Icon(
+        Icons.Filled.AutoStories,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f),
+        modifier = modifier,
+    )
+}
+
+/** An engine's own icon, resolved lazily (a manga extension ships no artwork —
+ *  the site's favicon is its icon; see MangaExtensionManager.iconFallback, which
+ *  is blocking and cached, hence the IO dispatch). */
+@Composable
+private fun MangaIcon(config: ProviderConfig, size: Dp) {
+    var icon by remember(config.id) { mutableStateOf(config.iconUrl) }
+    LaunchedEffect(config.id, config.iconUrl) {
+        if (icon.isNullOrBlank()) {
+            icon = withContext(Dispatchers.IO) {
+                runCatching { ExtensionIcons.forConfig(config) }.getOrNull()
+            }
+        }
+    }
+    Box(
+        Modifier
+            .size(size)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surface),
+        contentAlignment = Alignment.Center,
+    ) {
+        MangaFallback(modifier = Modifier.size(size / 2))
+        if (!icon.isNullOrBlank()) {
+            AsyncImage(
+                model = PosterLoader.model(icon),
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(10.dp)),
+                contentScale = ContentScale.Crop,
+            )
+        }
+    }
+}
+
+private fun engineName(engines: List<ContentProvider>, providerId: String): String =
+    engines.firstOrNull { it.config.id == providerId }?.config?.name.orEmpty()
+
+/**
+ * Re-reads the manga store whenever it changes (a follow, a page, a chapter
+ * list), so every screen showing manga redraws without a poll. Returns a
+ * revision counter to key the reads on.
+ *
+ * `internal`, not private: the detail screen and the reader use it too — the
+ * whole point is that ONE change anywhere repaints every manga surface.
+ */
+@Composable
+internal fun rememberMangaRevision(): Int {
+    val rev = remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) {
+        val listener: () -> Unit = { rev.intValue = rev.intValue + 1 }
+        MangaStore.addListener(listener)
+        onDispose { MangaStore.removeListener(listener) }
+    }
+    return rev.intValue
+}
+
+/**
+ * The "Continue reading" shelf on its own, for the My Stuff tab's History
+ * section — the place the user already looks for "what was I doing". Draws
+ * nothing at all (not even a heading) when no manga has been read.
+ *
+ * Because this IS a history list, it carries the two ways to prune one: a ✕ on
+ * every card (that title's reading position) and a "Clear all" above the row
+ * (every title's). Both are confirmed nowhere — a reading position is a
+ * convenience, not data the user typed, and the same ✕ on a video history row
+ * has always deleted on a single tap. "Clear all" is the one destructive action
+ * here and it asks first (see [ClearReadingHistory]) because it cannot be undone.
+ */
+@Composable
+fun MangaContinueShelf(nav: NavHostController) {
+    val rev = rememberMangaRevision()
+    val progress = remember(rev) { MangaStore.progress() }
+    if (progress.isEmpty()) return
+    var confirmingClear by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                tr("Manga — continue reading"),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { confirmingClear = true }) {
+                Text(tr("Clear all"), color = MaterialTheme.colorScheme.error)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(progress, key = { "my-prog-" + it.mangaKey }) { p ->
+                ContinueCard(
+                    progress = p,
+                    // Cover resumes, title opens the detail page — same split
+                    // as the Manga tab's own shelf above.
+                    onCoverClick = {
+                        // Same novel/manga rule as every other opener (see
+                        // Routes.readingRoute): this shelf serves History and
+                        // My Stuff too, so it must not assume the image
+                        // reader.
+                        Routes.safeNavigate(
+                            nav,
+                            Routes.readingRoute(p.providerId, p.mangaUrl, p.chapterUrl, p.title, p.posterUrl),
+                        )
+                    },
+                    onTitleClick = {
+                        Routes.safeNavigate(
+                            nav,
+                            Routes.mangaDetail(p.providerId, p.mangaUrl, p.title, p.posterUrl),
+                        )
+                    },
+                    onDelete = { MangaStore.clearProgress(p.mangaKey) },
+                )
+            }
+        }
+    }
+    if (confirmingClear) {
+        ClearReadingHistory(
+            count = progress.size,
+            onDismiss = { confirmingClear = false },
+            onConfirm = {
+                confirmingClear = false
+                MangaStore.clearAllProgress()
+            },
+        )
+    }
+}
+
+/** The one confirmation in this file: forgetting EVERY reading position. */
+@Composable
+private fun ClearReadingHistory(count: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Clear reading history?")) },
+        text = {
+            Text(
+                I18n.t(
+                    "The reading position of %s title is forgotten. The titles you " +
+                        "follow and their chapter lists are kept."
+                ).replace("%s", count.toString())
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(tr("Clear"), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(tr("Cancel")) }
+        },
+    )
+}
+
+/**
+ * The followed manga, for the My Stuff tab's Library section — a manga belongs
+ * in the library the user already browses, not only in the manga tab. Draws
+ * nothing when no title is followed.
+ */
+@Composable
+fun MangaLibraryShelf(nav: NavHostController) {
+    val rev = rememberMangaRevision()
+    val library = remember(rev) { MangaStore.library() }
+    if (library.isEmpty()) return
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            tr("Manga"),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(8.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(library, key = { "my-lib-" + it.key }) { rec ->
+                LibraryMangaCard(rec) {
+                    Routes.safeNavigate(
+                        nav,
+                        Routes.mangaDetail(rec.providerId, rec.url, rec.title, rec.posterUrl),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryMangaCard(rec: MangaRecord, onClick: () -> Unit) {
+    // One read of the store per card (the JSON behind it is cached), rather than
+    // one per field. With no progress yet the card simply states the engine.
+    val p = MangaStore.progressFor(rec.key)
+    ContinueCard(
+        progress = MangaProgress(
+            mangaKey = rec.key,
+            providerId = rec.providerId,
+            providerName = rec.providerName,
+            mangaUrl = rec.url,
+            title = rec.title,
+            posterUrl = rec.posterUrl,
+            chapterUrl = p?.chapterUrl.orEmpty(),
+            chapterName = p?.chapterName ?: rec.providerName,
+            page = p?.page ?: 0,
+            pages = p?.pages ?: 0,
+            at = p?.at ?: 0L,
+        ),
+        // The detail page either way — the cover/title split only matters
+        // on history shelves, where the cover must keep resuming.
+        onCoverClick = onClick,
+    )
+}
