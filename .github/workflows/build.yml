@@ -72,7 +72,7 @@ jobs:
           for P in android-34 android-35 android-36; do
             [ -d "$SDK/platforms/$P" ] || MISSING+=("platforms;$P")
           done
-          for B in 34.0.0 35.0.0; do
+          for B in 34.0.0 35.0.0 36.0.0; do
             [ -d "$SDK/build-tools/$B" ] || MISSING+=("build-tools;$B")
           done
           echo "Installed platforms:   $(ls "$SDK/platforms" 2>/dev/null | tr '\n' ' ')"
@@ -104,7 +104,7 @@ jobs:
         id: setup-gradle
         continue-on-error: true
         with:
-          gradle-version: "9.9.4"
+          gradle-version: "wrapper"
           cache-read-only: false
 
       - name: Gradle fallback (when setup-gradle is flaky)
@@ -114,16 +114,21 @@ jobs:
             echo "gradle already available"
           else
             echo "setup-gradle did not provide gradle, installing manually..."
+            GRADLE_VER="9.9.4"
+            if [ -f gradle/wrapper/gradle-wrapper.properties ]; then
+              PROP_VER=$(sed -n 's/.*gradle-\([0-9][0-9.]*\)-\(bin\|all\)\.zip.*/\1/p' gradle/wrapper/gradle-wrapper.properties | head -n1)
+              [ -n "$PROP_VER" ] && GRADLE_VER="$PROP_VER"
+            fi
             for i in 1 2 3; do
               curl -L --fail --retry 3 --connect-timeout 30 --max-time 600 -o /tmp/gradle.zip \
-                https://services.gradle.org/distributions/gradle-8.11.1-bin.zip && break
+                "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" && break
               echo "gradle download attempt $i failed, retrying in 15s..."
               sleep 15
             done
             if [ -f /tmp/gradle.zip ]; then
               unzip -q /tmp/gradle.zip -d /tmp || true
-              export PATH="/tmp/gradle-8.11.1/bin:$PATH"
-              echo "/tmp/gradle-8.11.1/bin" >> "$GITHUB_PATH"
+              export PATH="/tmp/gradle-${GRADLE_VER}/bin:$PATH"
+              echo "/tmp/gradle-${GRADLE_VER}/bin" >> "$GITHUB_PATH"
               gradle --version | head -n 5 || true
             fi
           fi
