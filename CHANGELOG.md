@@ -1,30 +1,30 @@
 # Changelog — ZeroPlay
 
 ## 2.0.0
-**Advanced torrent supoort**
-**Clean Player UI**
-**Adaptive Server Ranker & Smart Discovery**
-**Focused Playback Behavior**
-**Multithreaded Built-in Downloader**
-**Direct 1DM+ & External Downloader Support**
-**Smart External Handoff**
-**Advanced Filename Resolver**
-**Super efficient and advanced audio grabber**
+- **Advanced torrent supoort**
+- **Clean Player UI**
+- **Adaptive Server Ranker & Smart Discovery**
+- **Focused Playback Behavior**
+- **Multithreaded Built-in Downloader**
+- **Direct 1DM+ & External Downloader Support**
+- **Smart External Handoff**
+- **Advanced Filename Resolver**
+- **Super efficient and advanced audio grabber**
 
-**Advanced webview improvements*
-**Smart Capture & Stream Transfer**
-**Smart Shield**
-**Native Desktop Viewport & Long-Press Tools**
+- **Advanced webview improvements*
+- **Smart Capture & Stream Transfer**
+- **Smart Shield**
+- **Native Desktop Viewport & Long-Press Tools**
 
-**Organization, Customization & Performance*
-**Personal Collections & Catalogs**
-**Local Extension Importer**
-**Lean Runtime**
+- **Organization, Customization & Performance*
+- **Personal Collections & Catalogs**
+- **Local Extension Importer**
+- **Lean Runtime**
 
-**Fixed & improved*
-**Fixed broken streaming with cerrtain server**
-**Fixed issue with download in multiple sites**
-**Added a very advanced player and download engine that works for most sites & extension**
+- **Fixed & improved*
+- **Fixed broken streaming with cerrtain server**
+- **Fixed issue with download in multiple sites**
+- **Added a very advanced player and download engine that works for most sites & extension**
 
 
 
