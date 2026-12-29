@@ -16,7 +16,7 @@ object Updater {
 
     const val REPO = "ZEROeRR1/zeroplay"
     const val RELEASES_URL = "https://github.com/$REPO/releases/latest"
-    const val UPDATE_URL = "https://github.com/$REPO/releases/latest/download/hikari.apk"
+    const val UPDATE_URL = "https://github.com/$REPO/releases/latest/download/zeroplay.apk"
 
     data class UpdateStatus(
         val available: Boolean,
