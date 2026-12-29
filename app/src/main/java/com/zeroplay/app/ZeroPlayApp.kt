@@ -697,16 +697,6 @@ class ZeroPlayApp : Application() {
             }
             // Per-extension auto-translate config + persisted translation cache.
             runCatching { com.zeroplay.app.data.Translator.init(store) }
-            runCatching {
-                // Downgrade guard first: an icon picked on a newer build may be
-                // gone here — without this the launcher entry vanishes after a
-                // downgrade. Heals the component states, then the stored mirror.
-                com.zeroplay.app.ui.AppIconManager.reconcileOnStart(this@ZeroPlayApp)
-                val want = com.zeroplay.app.ui.AppIconManager
-                    .resolveAvailable(this@ZeroPlayApp, store.appIcon())
-                if (want != store.appIcon()) store.setAppIcon(want)
-                com.zeroplay.app.ui.AppIconManager.ensureApplied(this@ZeroPlayApp, want)
-            }
             Logs.log(
                 "App",
                 "blur support: " + if (android.os.Build.VERSION.SDK_INT >= 31) {
