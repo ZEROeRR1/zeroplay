@@ -3,7 +3,7 @@
 **ZeroPlay** — a fast, modern, all-in-one Android & Android TV media player and universal streaming hub built in pure Kotlin + Jetpack Compose.
 
 One player, every ecosystem:
-
+- **Local extension** —add any extension from local directory 
 - **Stremio addons** — add any addon URL, browse catalogs, search, and play.
 - **CloudStream `.cs3` plugins** — native compatibility layer so existing `.cs3` extensions run directly.
 - **SkyStream `.sky` extensions** — scriptable JS providers with full in-app support.
