@@ -100,37 +100,55 @@ jobs:
             echo "SIGNING_STORE_PATH=$RUNNER_TEMP/zeroplay-keystore.p12" >> "$GITHUB_ENV"
           fi
 
-      - uses: gradle/actions/setup-gradle@v4
-        id: setup-gradle
-        continue-on-error: true
-        with:
-          gradle-version: "wrapper"
-          cache-read-only: false
+      - name: Resolve Gradle version from wrapper
+        id: gradle-meta
+        run: |
+          VER="9.9.4"
+          if [ -f gradle/wrapper/gradle-wrapper.properties ]; then
+            PARSED=$(sed -n 's/.*gradle-\([0-9][0-9.]*\)-\(bin\|all\)\.zip.*/\1/p' gradle/wrapper/gradle-wrapper.properties | head -n1)
+            [ -n "$PARSED" ] && VER="$PARSED"
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Resolved Gradle version: $VER"
 
-      - name: Gradle fallback (when setup-gradle is flaky)
+      - name: Restore Gradle caches (isolated per version)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/transforms-*
+            ~/.gradle/caches/jars-*
+            ~/.gradle/caches/8.*/
+            ~/.gradle/caches/9.*/
+            ~/.gradle/wrapper/dists/gradle-${{ steps.gradle-meta.outputs.version }}-*
+          key: gradle-v${{ steps.gradle-meta.outputs.version }}-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml', '**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-v${{ steps.gradle-meta.outputs.version }}-${{ runner.os }}-
+
+      - name: Install Gradle (version-isolated)
         if: always()
         run: |
-          if gradle --version 2>/dev/null | head -n 5; then
-            echo "gradle already available"
-          else
-            echo "setup-gradle did not provide gradle, installing manually..."
-            GRADLE_VER="9.9.4"
-            if [ -f gradle/wrapper/gradle-wrapper.properties ]; then
-              PROP_VER=$(sed -n 's/.*gradle-\([0-9][0-9.]*\)-\(bin\|all\)\.zip.*/\1/p' gradle/wrapper/gradle-wrapper.properties | head -n1)
-              [ -n "$PROP_VER" ] && GRADLE_VER="$PROP_VER"
-            fi
-            for i in 1 2 3; do
-              curl -L --fail --retry 3 --connect-timeout 30 --max-time 600 -o /tmp/gradle.zip \
-                "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" && break
-              echo "gradle download attempt $i failed, retrying in 15s..."
-              sleep 15
-            done
-            if [ -f /tmp/gradle.zip ]; then
-              unzip -q /tmp/gradle.zip -d /tmp || true
-              export PATH="/tmp/gradle-${GRADLE_VER}/bin:$PATH"
-              echo "/tmp/gradle-${GRADLE_VER}/bin" >> "$GITHUB_PATH"
-              gradle --version | head -n 5 || true
-            fi
+          GRADLE_VER="${{ steps.gradle-meta.outputs.version }}"
+          [ -z "$GRADLE_VER" ] && GRADLE_VER="9.9.4"
+          DIST_DIR="/opt/gradle/gradle-${GRADLE_VER}"
+          if [ -x "$DIST_DIR/bin/gradle" ]; then
+            export PATH="$DIST_DIR/bin:$PATH"
+            echo "$DIST_DIR/bin" >> "$GITHUB_PATH"
+            gradle --version | head -n 5 || true
+            exit 0
+          fi
+          sudo mkdir -p /opt/gradle
+          for i in 1 2 3; do
+            curl -L --fail --retry 3 --connect-timeout 30 --max-time 600 -o /tmp/gradle.zip \
+              "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" && break
+            echo "gradle download attempt $i failed, retrying in 15s..."
+            sleep 15
+          done
+          if [ -f /tmp/gradle.zip ]; then
+            sudo unzip -qo /tmp/gradle.zip -d /opt/gradle || true
+            export PATH="$DIST_DIR/bin:$PATH"
+            echo "$DIST_DIR/bin" >> "$GITHUB_PATH"
+            gradle --version | head -n 5 || true
           fi
 
       - name: Build APKs (release)
@@ -142,6 +160,7 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set +e
+          rm -rf "$HOME/.gradle/caches/8."* "$HOME/.gradle/wrapper/dists/gradle-8."* 2>/dev/null || true
           MAX=1500
           STALL=720
 
