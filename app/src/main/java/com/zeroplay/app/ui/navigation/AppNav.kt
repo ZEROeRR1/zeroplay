@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.abs
@@ -751,32 +752,77 @@ private fun AppBottomBar(
                             .pointerInput(tabs.size) {
                                 val padPx = 2.dp.toPx()
                                 val slop = viewConfiguration.touchSlop
+                                val horizDragThreshold = slop * 1.6f
+                                val vertAbortThreshold = slop * 0.75f
                                 awaitEachGesture {
                                     val down = awaitFirstDown(
-                                        requireUnconsumed = false,
+                                        requireUnconsumed = true,
                                         pass = PointerEventPass.Initial
                                     )
                                     val count = tabsNow.size
                                     val slotPx = ((size.width - padPx * 2f) / count).coerceAtLeast(1f)
                                     val maxIdx = (count - 1).toFloat()
                                     var dragged = false
-                                    pressed = true
-                                    dragPos = (((down.position.x - padPx) / slotPx) - 0.5f).coerceIn(0f, maxIdx)
+                                    var aborted = false
+                                    var cleanUp = false
+                                    var lastPos = down.position
                                     while (true) {
                                         val event = awaitPointerEvent(PointerEventPass.Initial)
                                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                        if (!change.pressed) break
-                                        if (!dragged && (change.position - down.position).getDistance() > slop) {
-                                            dragged = true
+                                        lastPos = change.position
+                                        if (!change.pressed) {
+                                            cleanUp = change.changedToUp() &&
+                                                !change.isConsumed &&
+                                                change.uptimeMillis > change.previousUptimeMillis
+                                            if (dragged || aborted) change.consume()
+                                            break
                                         }
-                                        dragPos = (((change.position.x - padPx) / slotPx) - 0.5f).coerceIn(0f, maxIdx)
+                                        val dx = change.position.x - down.position.x
+                                        val dy = change.position.y - down.position.y
+                                        val absDx = abs(dx)
+                                        val absDy = abs(dy)
+                                        val outsideY = change.position.y < -slop ||
+                                            change.position.y > size.height + slop
+                                        if (outsideY || (absDy > vertAbortThreshold && absDy >= absDx)) {
+                                            // Vertical/upward swipe (Home or Recents gesture):
+                                            // abort scrubbing and consume so child .clickable cannot fire.
+                                            aborted = true
+                                            dragged = false
+                                            dragPos = null
+                                            pressed = false
+                                            change.consume()
+                                            continue
+                                        }
+                                        if (aborted) {
+                                            change.consume()
+                                            continue
+                                        }
+                                        if (!dragged && absDx > horizDragThreshold && absDx > absDy * 2.2f) {
+                                            dragged = true
+                                            pressed = true
+                                        }
+                                        if (dragged) {
+                                            change.consume()
+                                            dragPos = (((change.position.x - padPx) / slotPx) - 0.5f)
+                                                .coerceIn(0f, maxIdx)
+                                        } else if (absDx > slop || absDy > slop) {
+                                            // Finger moved past touch slop without committing to a
+                                            // horizontal tab scrub: consume so a sloppy edge swipe
+                                            // cannot fire a tap on release.
+                                            change.consume()
+                                        }
                                     }
-                                    val target = (dragPos ?: 0f).roundToInt().coerceIn(0, count - 1)
+                                    val finalDragPos = dragPos
                                     dragPos = null
                                     pressed = false
-                                    settleIdx = target
-                                    if (dragged && target != selectedNow) {
-                                        navigateNow(tabsNow[target].route)
+                                    val insideBar = lastPos.x in 0f..size.width.toFloat() &&
+                                        lastPos.y in 0f..size.height.toFloat()
+                                    if (!aborted && dragged && cleanUp && insideBar && finalDragPos != null) {
+                                        val target = finalDragPos.roundToInt().coerceIn(0, count - 1)
+                                        settleIdx = target
+                                        if (target != selectedNow) {
+                                            navigateNow(tabsNow[target].route)
+                                        }
                                     }
                                 }
                             }
