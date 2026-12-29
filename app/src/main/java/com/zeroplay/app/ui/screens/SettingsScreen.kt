@@ -1271,7 +1271,7 @@ fun SettingsScreen(nav: NavHostController) {
                                         context.startActivity(
                                             Intent(
                                                 Intent.ACTION_VIEW,
-                                                Uri.parse("https://github.com/ZEROeRR1/hikari")
+                                                Uri.parse("https://github.com/ZEROeRR1/zeroplay")
                                             )
                                         )
                                     }
@@ -1286,7 +1286,7 @@ fun SettingsScreen(nav: NavHostController) {
                                         )
                                     },
                                     headlineContent = { Text(tr("Telegram")) },
-                                    supportingContent = { Text(tr("t.me/ZeroPlayForksbyZeroErr — help, bugs & feature requests")) },
+                                    supportingContent = { Text(tr("t.me/ZeroPlaybyZeroErr — help, bugs & feature requests")) },
                                     trailingContent = {
                                         Icon(
                                             Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -1295,7 +1295,14 @@ fun SettingsScreen(nav: NavHostController) {
                                         )
                                     },
                                     modifier = Modifier.clickable {
-                                        openTelegram(context)
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(
+                                                    Intent.ACTION_VIEW,
+                                                    Uri.parse("https://t.me/ZeroPlaybyZeroErr")
+                                                )
+                                            )
+                                        }
                                     }
                                 )
                             }
@@ -1567,7 +1574,14 @@ fun SettingsScreen(nav: NavHostController) {
                     TextButton(
                         onClick = {
                             showUpdateDialog = false
-                            openTelegram(context)
+                            runCatching {
+                                context.startActivity(
+                                    Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://t.me/ZeroPlaybyZeroErr")
+                                    )
+                                )
+                            }
                         }
                     ) {
                         Text(tr("Open Telegram"))
@@ -2146,13 +2160,13 @@ private fun AboutCard() {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            tr("A universal streaming app built from scratch. This fork is maintained by ZEROeRR1, based on the original ZeroPlay by codegeasse1."),
+            tr("A universal streaming app built from scratch. Maintained by ZEROeRR1, based on the original Hikari by codegeasse1."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            tr("Original project: github.com/codegeasse1/zeroplay"),
+            tr("Original project: github.com/codegeasse1/hikari"),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.clickable {
