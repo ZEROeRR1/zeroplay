@@ -11,15 +11,11 @@ import com.zeroplay.app.i18n.I18n
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.annotation.DrawableRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -158,10 +154,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -195,8 +188,6 @@ import com.zeroplay.app.player.EnhancePreset
 import com.zeroplay.app.player.CustomEnhancePreset
 import com.zeroplay.app.player.PlayerSkins
 import com.zeroplay.app.player.DefaultPlayback
-import com.zeroplay.app.ui.AppIconManager
-import com.zeroplay.app.ui.AppIconVariants
 import com.zeroplay.app.ui.AppFonts
 import com.zeroplay.app.ui.AuraColors
 import com.zeroplay.app.ui.LoadingEffects
@@ -416,13 +407,6 @@ private enum class SettingsFolder(
         "App font",
         "The typeface used everywhere",
         Icons.Filled.TextFields,
-        parent = "appearance",
-    ),
-    APPEARANCE_ICON(
-        "appearance.icon",
-        "App icon",
-        "Your home-screen icon",
-        Icons.Filled.Android,
         parent = "appearance",
     ),
     LAYOUT_POSTER(
@@ -993,9 +977,6 @@ fun SettingsScreen(nav: NavHostController) {
                                 )
                             }
                         }
-                }
-                SettingsFolder.APPEARANCE_ICON -> {
-                    item { SettingsCard(top = 2.dp) { AppIconCard(app) } }
                 }
                 SettingsFolder.APPEARANCE_COLORS -> {
                     item {
@@ -4570,99 +4551,6 @@ private fun TmdbLanguageCard(app: ZeroPlayApp, appLanguage: String) {
     }
 }
 
-private fun rasterizeIcon(context: Context, @DrawableRes resId: Int): ImageBitmap? =
-    runCatching {
-        val drawable = context.getDrawable(resId) ?: return@runCatching null
-        // The tile is drawn 1:1 in the 64dp box, so 2 px per dp is already
-        // sharper than any phone screen needs (and keeps the bitmaps small).
-        val px = (128 * context.resources.displayMetrics.density).toInt().coerceIn(192, 768)
-        val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        drawable.setBounds(0, 0, px, px)
-        drawable.draw(canvas)
-        bitmap.asImageBitmap()
-    }.getOrNull()
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AppIconCard(app: ZeroPlayApp) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val currentFlow = remember { app.store.appIconFlow() }
-    val current by currentFlow.collectAsState(initial = AppIconManager.DEFAULT_KEY)
-    val tile = 64.dp
-    val tileShape = RoundedCornerShape(tile * 0.26f)
-
-    SettingsSection(
-        id = "appearance.icon",
-        icon = Icons.Filled.Android,
-        title = tr("App icon"),
-        summary = AppIconVariants.firstOrNull { it.key == current }?.let { tr(it.label) },
-    ) {
-        FlowRow(horizontalArrangement = Arrangement.Start) {
-            AppIconVariants.forEach { v ->
-                val selected = v.key == current
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .padding(end = 10.dp, bottom = 12.dp)
-                        .width(tile + 6.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(tile)
-                            .clip(tileShape)
-                            .clickable {
-                                if (!selected) {
-                                    scope.launch {
-                                        runCatching { app.store.setAppIcon(v.key) }
-                                        withContext(Dispatchers.IO) {
-                                            AppIconManager.apply(context, v.key)
-                                        }
-                                    }
-                                    Toast.makeText(context, I18n.t("Icon updated"), Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                            .border(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                                shape = tileShape
-                            )
-                    ) {
-                        val icon = remember(v.key) { rasterizeIcon(context, v.preview) }
-                        if (icon != null) {
-                            Image(
-                                bitmap = icon,
-                                contentDescription = v.label,
-                                contentScale = ContentScale.FillBounds,
-                                modifier = Modifier.size(tile)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        tr(v.label),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (selected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        textAlign = TextAlign.Center,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            tr("Your launcher may need to refresh"),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
 
 @Composable
 private fun DnsModeCard(app: ZeroPlayApp) {
