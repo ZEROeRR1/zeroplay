@@ -1,15 +1,40 @@
-# Changelog — ZeroPlay (ZEROeRR1 Fork)
+# Changelog — ZeroPlay
 
-All notable changes in this fork (**[ZEROeRR1/zeroplay](https://github.com/ZEROeRR1/hikari)**) are documented here.
+## 2.0.0
+**Advanced torrent supoort**
+**Clean Player UI**
+**Adaptive Server Ranker & Smart Discovery**
+**Focused Playback Behavior**
+**Multithreaded Built-in Downloader**
+**Direct 1DM+ & External Downloader Support**
+**Smart External Handoff**
+**Advanced Filename Resolver**
+**Super efficient and advanced audio grabber**
 
-> **Upstream Base:** Based on **[ZeroPlay](https://github.com/codegeasse1/hikari)** (`v0.12.162`) by [codegeasse1](https://github.com/codegeasse1).
+**Advanced webview improvements*
+**Smart Capture & Stream Transfer**
+**Smart Shield**
+**Native Desktop Viewport & Long-Press Tools**
+
+**Organization, Customization & Performance*
+**Personal Collections & Catalogs**
+**Local Extension Importer**
+**Lean Runtime**
+
+**Fixed & improved*
+**Fixed broken streaming with cerrtain server**
+**Fixed issue with download in multiple sites**
+**Added a very advanced player and download engine that works for most sites & extension**
+
+
+
 
 ---
-## 1.2.1-fork
+## 1.2.1
 
 ### changes
 - **just one minor change**
-## 1.2.0-fork
+## 1.2.0
 
 ### Added & changed
 - **Refined and consistent player ui**
@@ -17,11 +42,11 @@ All notable changes in this fork (**[ZEROeRR1/zeroplay](https://github.com/ZEROe
 - **Fixed scrolling to the very bottom (everywhere now)**
 - **Others**
   
-## 1.1.5-fork
+## 1.1.5
 ### Added
 - **Beautiful Player UI arrives**
 
-## 1.1.4-fork
+## 1.1.4
 
 ### Added
 - **Smooth streaming** — significantly improved streaming for better experience.
@@ -38,9 +63,3 @@ All notable changes in this fork (**[ZEROeRR1/zeroplay](https://github.com/ZEROe
 - **Disabled Continuous Logging** — reduced background logging overhead.
 - **Native Overscroll** — replaced the custom wobble scroll animation with native Android stretch overscroll.
 - **Fork Links & CI** — updated in-app GitHub/Telegram links to this fork and configured automated continuous APK builds.
-
----
-
-## Upstream History
-
-For the full history of the original ZeroPlay project (`v0.3.68` – `v0.12.162`), see the [upstream CHANGELOG.md](https://github.com/codegeasse1/hikari/blob/main/CHANGELOG.md).
