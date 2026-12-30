@@ -23,8 +23,39 @@ object Artwork {
     private class Entry(val poster: String?, val backdrop: String?, val at: Long)
 
     private const val MISS_TTL_MS = 3L * 24L * 60L * 60L * 1000L
+    private const val AUTO_REFRESH_INTERVAL_MS = 24L * 60L * 60L * 1000L
     private const val MAX_ENTRIES = 1500
     private const val CACHE_FILE = "artwork-cache-v7.json"
+    private const val PREFS_NAME = "zeroplay_artwork_refresh"
+    private const val KEY_LAST_AUTO_REFRESH = "last_auto_refresh_ms"
+
+    @Volatile
+    private var forceRefreshActive = false
+
+    fun shouldAutoRefreshOncePerDay(): Boolean {
+        val prefs = runCatching {
+            ZeroPlayApp.instance.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        }.getOrNull() ?: return true
+        val last = prefs.getLong(KEY_LAST_AUTO_REFRESH, 0L)
+        return System.currentTimeMillis() - last >= AUTO_REFRESH_INTERVAL_MS
+    }
+
+    fun markAutoRefreshCompleted() {
+        runCatching {
+            ZeroPlayApp.instance
+                .getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putLong(KEY_LAST_AUTO_REFRESH, System.currentTimeMillis())
+                .apply()
+        }
+    }
+
+    fun setManualRefreshActive(active: Boolean) {
+        forceRefreshActive = active
+        if (active) {
+            markAutoRefreshCompleted()
+        }
+    }
 
     private val memory = ConcurrentHashMap<String, Entry>()
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
@@ -125,12 +156,19 @@ object Artwork {
         val key = keyOf(item) ?: return
         loadOnce()
         val e = memory[key]
-        if (e != null) {
-            if (System.currentTimeMillis() - e.at < MISS_TTL_MS) return
-            // A stale miss: this title may have gained art since. Re-ask once.
+        if (forceRefreshActive) {
             enqueue(key, item)
             return
         }
+        if (e != null) {
+            val freshEnough = (System.currentTimeMillis() - e.at < MISS_TTL_MS) &&
+                !shouldAutoRefreshOncePerDay()
+            if (freshEnough) return
+            if (shouldAutoRefreshOncePerDay()) markAutoRefreshCompleted()
+            enqueue(key, item)
+            return
+        }
+        if (shouldAutoRefreshOncePerDay()) markAutoRefreshCompleted()
         enqueue(key, item)
     }
 
@@ -146,21 +184,31 @@ object Artwork {
         val key = keyOf(item) ?: return
         loadOnce()
         val e = memory[key]
+        if (forceRefreshActive) {
+            enqueue(key, item)
+            return
+        }
         if (e != null) {
+            if (!shouldAutoRefreshOncePerDay()) return
             val fullMiss = e.poster.isNullOrBlank() && e.backdrop.isNullOrBlank()
             if (fullMiss) {
-                if (System.currentTimeMillis() - e.at < 60_000L) return
+                if (System.currentTimeMillis() - e.at < AUTO_REFRESH_INTERVAL_MS) return
+                markAutoRefreshCompleted()
                 enqueue(key, item)
                 return
             }
             if (e.backdrop.isNullOrBlank() &&
-                System.currentTimeMillis() - e.at > 3_600_000L
+                System.currentTimeMillis() - e.at >= AUTO_REFRESH_INTERVAL_MS
             ) {
+                markAutoRefreshCompleted()
                 enqueue(key, item)
             }
             return
         }
-        enqueue(key, item)
+        if (shouldAutoRefreshOncePerDay()) {
+            markAutoRefreshCompleted()
+            enqueue(key, item)
+        }
     }
 
     fun noteHeaderArt(item: MediaItem, poster: String?, backdrop: String?) {
@@ -198,12 +246,19 @@ object Artwork {
         val key = keys.first()
         val e = memory[key]
         if (e != null) {
-            if (System.currentTimeMillis() - e.at < MISS_TTL_MS) return null
-            // A stale miss: this title may have gained art since. Re-ask once.
-            enqueue(key, item)
+            val freshEnough = (System.currentTimeMillis() - e.at < MISS_TTL_MS) &&
+                !shouldAutoRefreshOncePerDay()
+            if (freshEnough && !forceRefreshActive) return null
+            if (shouldAutoRefreshOncePerDay() || forceRefreshActive) {
+                markAutoRefreshCompleted()
+                enqueue(key, item)
+            }
             return null
         }
-        enqueue(key, item)
+        if (shouldAutoRefreshOncePerDay() || forceRefreshActive) {
+            markAutoRefreshCompleted()
+            enqueue(key, item)
+        }
         return null
     }
 

@@ -328,17 +328,10 @@ fun rememberPosterScore(item: MediaItem, style: PosterStyle): String? {
 @Composable
 fun rememberPosterBadges(item: MediaItem?, style: PosterStyle): List<String> {
     if (item == null || (!style.showType && !style.showQuality)) return emptyList()
-    val revision by com.zeroplay.app.data.TitleQuality.revision.collectAsState()
     val movieLabel = com.zeroplay.app.i18n.tr("Movie")
     val seriesLabel = com.zeroplay.app.i18n.tr("Series")
-    val epRevision by com.zeroplay.app.data.MetaCache.epRevision.collectAsState()
-    var epCount by remember(item.uniqueId) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(item.uniqueId, epRevision) {
-        epCount = withContext(Dispatchers.IO) {
-            runCatching { cachedEpisodeCount(item) }.getOrNull()
-        }
-    }
-    return remember(item, style.showType, style.showQuality, revision, movieLabel, seriesLabel, epCount) {
+    return remember(item.uniqueId, item.type, style.showType, style.showQuality, movieLabel, seriesLabel) {
+        val epCount = runCatching { cachedEpisodeCount(item) }.getOrNull()
         buildList {
             if (style.showQuality) {
                 com.zeroplay.app.data.TitleQuality.forItem(item)?.let { add(it) }
@@ -362,14 +355,9 @@ fun rememberPosterEpBadges(item: MediaItem?): List<String> {
     ) return emptyList()
     val dubLabel = com.zeroplay.app.i18n.tr("Dub")
     val subLabel = com.zeroplay.app.i18n.tr("Sub")
-    var pills by remember(item.uniqueId) { mutableStateOf<List<String>?>(null) }
-    val revision by com.zeroplay.app.data.MetaCache.epRevision.collectAsState()
-    LaunchedEffect(item.uniqueId, revision) {
-        pills = withContext(Dispatchers.IO) {
-            runCatching { epPillsFor(item, dubLabel, subLabel) }.getOrNull()
-        }
+    return remember(item.uniqueId, item.type, dubLabel, subLabel) {
+        runCatching { epPillsFor(item, dubLabel, subLabel) }.getOrDefault(emptyList())
     }
-    return pills ?: emptyList()
 }
 
 /** Episode count from the cached list, or null when never loaded. */
