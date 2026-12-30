@@ -386,46 +386,75 @@ object Artwork {
         return null
     }
 
-    // ---- disk cache (survives restarts; bounded) ----
+    // ---- disk cache (survives restarts; bounded, debounced & atomic) ----
+
+    private val cacheLock = Any()
+    private val saveScheduled = AtomicBoolean(false)
+    private val saveDirty = AtomicBoolean(false)
+    private const val SAVE_DEBOUNCE_MS = 5_000L
 
     private fun loadOnce() {
         if (loaded) return
-        loaded = true
-        val f = cacheFile ?: return
-        runCatching {
-            if (!f.exists()) return
-            val arr = JSONArray(f.readText())
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val k = o.optString("k")
-                if (k.isBlank()) continue
-                memory[k] = Entry(
-                    poster = o.optString("p").takeIf { it.isNotBlank() },
-                    backdrop = o.optString("b").takeIf { it.isNotBlank() },
-                    at = o.optLong("t"),
-                )
+        synchronized(cacheLock) {
+            if (loaded) return
+            loaded = true
+            val f = cacheFile ?: return
+            runCatching {
+                if (!f.exists()) return
+                val arr = JSONArray(f.readText())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val k = o.optString("k")
+                    if (k.isBlank()) continue
+                    memory[k] = Entry(
+                        poster = o.optString("p").takeIf { it.isNotBlank() },
+                        backdrop = o.optString("b").takeIf { it.isNotBlank() },
+                        at = o.optLong("t"),
+                    )
+                }
             }
         }
     }
 
     private fun saveCache() {
-        val f = cacheFile ?: return
-        runCatching {
-            val arr = JSONArray()
-            var kept = 0
-            for ((k, v) in memory.entries.sortedByDescending { it.value.at }) {
-                if (kept >= MAX_ENTRIES) break
-                arr.put(
-                    JSONObject()
-                        .put("k", k)
-                        .put("p", v.poster.orEmpty())
-                        .put("b", v.backdrop.orEmpty())
-                        .put("t", v.at)
-                )
-                kept++
+        saveDirty.set(true)
+        if (!saveScheduled.compareAndSet(false, true)) return
+        executor.execute {
+            try {
+                Thread.sleep(SAVE_DEBOUNCE_MS)
+            } catch (_: InterruptedException) {
             }
-            f.parentFile?.mkdirs()
-            f.writeText(arr.toString())
+            saveScheduled.set(false)
+            if (!saveDirty.compareAndSet(true, false)) return@execute
+            flushCacheNow()
+        }
+    }
+
+    private fun flushCacheNow() {
+        val f = cacheFile ?: return
+        synchronized(cacheLock) {
+            runCatching {
+                val arr = JSONArray()
+                var kept = 0
+                for ((k, v) in memory.entries.sortedByDescending { it.value.at }) {
+                    if (kept >= MAX_ENTRIES) break
+                    arr.put(
+                        JSONObject()
+                            .put("k", k)
+                            .put("p", v.poster.orEmpty())
+                            .put("b", v.backdrop.orEmpty())
+                            .put("t", v.at)
+                    )
+                    kept++
+                }
+                f.parentFile?.mkdirs()
+                val tmp = File(f.parentFile, "$CACHE_FILE.tmp")
+                tmp.writeText(arr.toString())
+                if (!tmp.renameTo(f)) {
+                    f.writeText(arr.toString())
+                    tmp.delete()
+                }
+            }
         }
     }
 }
