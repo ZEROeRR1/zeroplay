@@ -1,0 +1,39 @@
+name: Animation Audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      context_lines:
+        description: "Context lines before/after each match"
+        required: false
+        default: "3"
+
+jobs:
+  collect-animations:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Collect animation code
+        run: |
+          python3 scripts/collect_zeroplay_animations.py \
+            --root . \
+            --context "${{ github.event.inputs.context_lines || '3' }}" \
+            --out zeroplay_animation_inventory.log
+
+      - name: Print summary to job log
+        run: |
+          head -n 60 zeroplay_animation_inventory.log
+
+      - name: Upload animation inventory log
+        uses: actions/upload-artifact@v4
+        with:
+          name: zeroplay-animation-inventory
+          path: zeroplay_animation_inventory.log
+          retention-days: 7
