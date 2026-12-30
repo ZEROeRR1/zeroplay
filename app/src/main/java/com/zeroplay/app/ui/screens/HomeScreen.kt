@@ -740,12 +740,11 @@ fun HomeScreen(nav: NavHostController) {
     val app = context.applicationContext as ZeroPlayApp
     val collectionsFlow = remember { app.store.collectionsFlow() }
     val collections by collectionsFlow.collectAsState(initial = emptyList())
-    // Television top-right pills: the profile list + active id for the profile
-    // pill menu, and the favourites for the hero's bookmark toggle.
-    // [Profiles.all] is a stable object-level flow (same as in ProfilesScreen),
-    // so it needs no remember; the store flows below do (see historyFlow).
-    val profiles by Profiles.all.collectAsState()
-    val activeProfileId by Profiles.activeId.collectAsState()
+    val tvHome = TvMode.current()
+    val posterStyle = com.zeroplay.app.ui.rememberPosterStyle()
+    // Television top-right pills: skip collecting Profiles flows entirely on phone.
+    val profiles = if (tvHome) Profiles.all.collectAsState().value else emptyList()
+    val activeProfileId = if (tvHome) Profiles.activeId.collectAsState().value else ""
     val favoritesFlow = remember { app.store.favoritesFlow() }
     val favorites by favoritesFlow.collectAsState(initial = emptyList())
     val favoriteIds = remember(favorites) { favorites.map { it.uniqueId }.toSet() }
@@ -838,13 +837,13 @@ fun HomeScreen(nav: NavHostController) {
     // stale art the instant the pick changes; the new rows latch when they
     // land. Left/Right on the hero itself steps through every latched title
     // (see TvCinematicHero) — nothing is fixed to one.
-    var tvHero by remember(selection) { mutableStateOf(emptyList<MediaItem>()) }
-    if (TvMode.current()) {
+    val featured = if (tvHome) {
+        var tvHero by remember(selection) { mutableStateOf(emptyList<MediaItem>()) }
         if (tvHero.isEmpty() && featuredLive.isNotEmpty()) tvHero = featuredLive
-    } else if (tvHero.isNotEmpty()) {
-        tvHero = emptyList()
+        tvHero.ifEmpty { featuredLive }
+    } else {
+        featuredLive
     }
-    val featured = if (TvMode.current()) tvHero.ifEmpty { featuredLive } else featuredLive
     LaunchedEffect(featured) {
         featured.take(8).forEach { Artwork.prefetch(it); Artwork.retryMiss(it) }
     }
@@ -997,7 +996,6 @@ fun HomeScreen(nav: NavHostController) {
     // same as the feed itself.
     // Television: the genre strip moves to the END of the feed (the Nuvio-style
     // Home starts straight on the first shelf), so it is one more key here.
-    val tvHome = TvMode.current()
     val discoveryOn by remember { app.store.discoveryRowsFlow() }.collectAsState(initial = false)
     val exploreGenresOn by remember { app.store.exploreGenresFlow() }.collectAsState(initial = true)
     val streamingServicesOn by remember { app.store.streamingServicesFlow() }.collectAsState(initial = true)
@@ -1036,22 +1034,51 @@ fun HomeScreen(nav: NavHostController) {
     }
     val feedState = com.zeroplay.app.ui.components.keptListState("home", itemKeys = feedKeys)
 
-    // ---- Television Home (Nuvio style) ----
-    // The card the remote is on drives the fixed backdrop + info block, and
-    // the shelf it sits in is snapped to the top of the rows area.
-    val tvFocus = remember { com.zeroplay.app.tv.TvHomeFocus() }
-    LaunchedEffect(selection) { tvFocus.item = null }
-    val tvShown = com.zeroplay.app.tv.rememberTvSettled(
-        item = tvFocus.item ?: featured.firstOrNull(),
-        resetKey = selection,
-    )
-    val tvOnFocus: (String, MediaItem) -> Unit = { rowKey, picked ->
-        tvFocus.item = picked
-        scope.launch {
-            val at = feedKeys.indexOf(rowKey)
-            if (at >= 0) runCatching { feedState.animateScrollToItem(at) }
+    val onOpenMedia = remember(nav) {
+        { item: MediaItem ->
+            Routes.safeNavigate(
+                nav,
+                if (item.rawType == "manga") {
+                    Routes.mangaRoute(item.providerId, item.id, item.title, item.posterUrl)
+                } else {
+                    Routes.detail(item.providerId, item.type, item.id, item.title, item.posterUrl, item.rawType)
+                }
+            )
         }
     }
+    val onQuickPlayMedia = remember(nav) {
+        { item: MediaItem ->
+            Routes.safeNavigate(
+                nav,
+                if (item.rawType == "manga") {
+                    Routes.mangaRoute(item.providerId, item.id, item.title, item.posterUrl)
+                } else {
+                    Routes.detail(item.providerId, item.type, item.id, item.title, item.posterUrl, item.rawType, autoplay = true)
+                }
+            )
+        }
+    }
+
+    // ---- Television Home (Nuvio style — skipped completely on phone) ----
+    val tvFocus = if (tvHome) remember { com.zeroplay.app.tv.TvHomeFocus() } else null
+    if (tvHome && tvFocus != null) {
+        LaunchedEffect(selection) { tvFocus.item = null }
+    }
+    val tvShown = if (tvHome) {
+        com.zeroplay.app.tv.rememberTvSettled(
+            item = tvFocus?.item ?: featured.firstOrNull(),
+            resetKey = selection,
+        )
+    } else null
+    val tvOnFocus: ((String, MediaItem) -> Unit)? = if (tvHome && tvFocus != null) {
+        { rowKey, picked ->
+            tvFocus.item = picked
+            scope.launch {
+                val at = feedKeys.indexOf(rowKey)
+                if (at >= 0) runCatching { feedState.animateScrollToItem(at) }
+            }
+        }
+    } else null
 
     Box(Modifier.fillMaxSize()) {
         if (TvMode.current()) {
@@ -1062,7 +1089,7 @@ fun HomeScreen(nav: NavHostController) {
             // feed made the feed look broken; the one-shot warning panel below
             // (see the GlassDialog after the Box) says what happened and points
             // at Settings → Logs, then stays out of the way.
-            item {
+            item(key = "home-header", contentType = "home-header") {
                 // Immersive 2 owns the top of the screen: the art bleeds to
                 // the top edge with the header floating over it (reference
                 // style). Every other banner keeps the header above the art.
@@ -1216,7 +1243,7 @@ fun HomeScreen(nav: NavHostController) {
                 }
             }
             if (!hideContinue && continueEntries.isNotEmpty()) {
-                item(key = "continue-watching") {
+                item(key = "continue-watching", contentType = "continue-row") {
                     ContinueWatchingRow(
                         entries = continueEntries,
                         backdropOf = { h -> backdropByKey["${h.providerId}|${h.type}|${h.mediaId}"] },
@@ -1236,9 +1263,9 @@ fun HomeScreen(nav: NavHostController) {
                         onClearAll = if (TvMode.current()) {
                             { scope.launch { app.store.clearHistory() } }
                         } else null,
-                        onItemFocus = if (TvMode.current()) {
+                        onItemFocus = if (tvHome && tvOnFocus != null) {
                             { h2: com.zeroplay.app.data.HistoryEntry ->
-                                tvOnFocus(
+                                tvOnFocus.invoke(
                                     "continue-watching",
                                     MediaItem(
                                         providerId = h2.providerId,
@@ -1258,12 +1285,12 @@ fun HomeScreen(nav: NavHostController) {
             // A pick narrows through the same scope question genres use.
             if (!tvHome) {
                 if (streamingServicesOn) {
-                    item(key = "home-streaming") {
+                    item(key = "home-streaming", contentType = "streaming-row") {
                         HomeStreamingRow(onPickCompany = onPickCompany)
                     }
                 }
                 if (discoveryOn) {
-                    item(key = "home-discovery") {
+                    item(key = "home-discovery", contentType = "discovery-block") {
                         HomeDiscoveryBlock(
                             flavour = flavour,
                             featured = featured,
@@ -1301,13 +1328,13 @@ fun HomeScreen(nav: NavHostController) {
                     }
                 }
                 if (exploreGenresOn) {
-                    item(key = "home-explore") {
+                    item(key = "home-explore", contentType = "explore-genres") {
                         HomeExploreGenresRow(onPick = onGenrePick, onMore = { showAllExplore = true })
                     }
                 }
             }
             collectionFolderRows.forEach { c ->
-                item(key = "collection-folders|${c.id}") {
+                item(key = "collection-folders|${c.id}", contentType = "collection-folders") {
                     CollectionFoldersOnHome(
                         collection = c,
                         onOpenFolder = { folder ->
@@ -1323,47 +1350,26 @@ fun HomeScreen(nav: NavHostController) {
                 }
             }
             if (loading && collectionFolderRows.isEmpty()) {
-                items(4) { ShimmerRow() }
+                items(4, key = { i -> "home-shimmer|$i" }, contentType = { "shimmer-row" }) { ShimmerRow() }
             }
             uniqueRows.forEach { row ->
+                val rowKey = row.key.ifBlank { "${row.providerName}|${row.title}" }
                 item(
-                    key = row.key.ifBlank { "${row.providerName}|${row.title}" },
+                    key = rowKey,
                     contentType = "media-row",
                 ) {
-                    com.zeroplay.app.tv.TvExpandingMediaRow(
-                        title = row.title,
-                        providerName = row.providerName,
-                        items = row.items,
-                        keeperKey = "homeRow:" + row.key.ifBlank { "${row.providerName}|${row.title}" },
-                        onItemFocus = if (TvMode.current()) {
-                            { m: MediaItem ->
-                                tvOnFocus(row.key.ifBlank { "${row.providerName}|${row.title}" }, m)
-                            }
-                        } else null,
-                        // Every shelf carries Show All into its full catalogue
-                        // page, which pages without end as it is scrolled.
-                        showViewAll = true,
-                        onClick = { item ->
-                            Routes.safeNavigate(
-                                nav,
-                                if (item.rawType == "manga") {
-                                    Routes.mangaRoute(item.providerId, item.id, item.title, item.posterUrl)
-                                } else {
-                                    Routes.detail(item.providerId, item.type, item.id, item.title, item.posterUrl, item.rawType)
-                                }
-                            )
-                        },
-                        onQuickPlay = { item ->
-                            Routes.safeNavigate(
-                                nav,
-                                if (item.rawType == "manga") {
-                                    Routes.mangaRoute(item.providerId, item.id, item.title, item.posterUrl)
-                                } else {
-                                    Routes.detail(item.providerId, item.type, item.id, item.title, item.posterUrl, item.rawType, autoplay = true)
-                                }
-                            )
-                        },
-                        onShowAll = {
+                    val onShowAllRow = remember(
+                        nav,
+                        row.key,
+                        row.providerId,
+                        row.catalogId,
+                        row.title,
+                        row.providerName,
+                        row.type,
+                        row.rawType,
+                        selectedCollection?.id,
+                    ) {
+                        {
                             val collectionId = if (row.key.startsWith("coll|")) {
                                 selectedCollection?.id ?: row.key.split('|').getOrNull(1)
                             } else {
@@ -1381,11 +1387,37 @@ fun HomeScreen(nav: NavHostController) {
                                 )
                             }
                         }
-                    )
+                    }
+                    if (tvHome) {
+                        com.zeroplay.app.tv.TvExpandingMediaRow(
+                            title = row.title,
+                            providerName = row.providerName,
+                            items = row.items,
+                            keeperKey = "homeRow:" + rowKey,
+                            onItemFocus = { m: MediaItem -> tvOnFocus?.invoke(rowKey, m) },
+                            showViewAll = true,
+                            onClick = onOpenMedia,
+                            onQuickPlay = onQuickPlayMedia,
+                            onShowAll = onShowAllRow,
+                        )
+                    } else {
+                        // Phone: call MediaRow directly — bypasses all TV expanding/focus wrapper overhead.
+                        MediaRow(
+                            title = row.title,
+                            providerName = row.providerName,
+                            items = row.items,
+                            onClick = onOpenMedia,
+                            onShowAll = onShowAllRow,
+                            onQuickPlay = onQuickPlayMedia,
+                            showViewAll = true,
+                            keeperKey = "homeRow:" + rowKey,
+                            style = posterStyle,
+                        )
+                    }
                 }
             }
             if (rows.isEmpty() && !loading && collectionFolderRows.isEmpty()) {
-                item {
+                item(key = "home-empty", contentType = "home-empty") {
                     val collection = emptyTalkCollection
                     if (collection != null) {
                         val noFolders = collection.folders.isEmpty()
@@ -1563,19 +1595,16 @@ fun HomeScreen(nav: NavHostController) {
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                ProvideVerticalScrollLock { vLock ->
-                    LazyColumn(
-                        state = feedState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScrollDominant(vLock)
-                            .graphicsLayer { alpha = if (refreshing) 0.62f else 1f },
-                        // The taskbar floats over the feed, so the feed has to end below it
-                        // rather than above a reserved strip (see LocalTaskbarInset).
-                        contentPadding = PaddingValues(bottom = LocalTaskbarInset.current + 16.dp),
-                        content = feedContent,
-                    )
-                }
+                LazyColumn(
+                    state = feedState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (refreshing) Modifier.graphicsLayer { alpha = 0.62f } else Modifier),
+                    // The taskbar floats over the feed, so the feed has to end below it
+                    // rather than above a reserved strip (see LocalTaskbarInset).
+                    contentPadding = PaddingValues(bottom = LocalTaskbarInset.current + 16.dp),
+                    content = feedContent,
+                )
                 if (refreshing) {
                     androidx.compose.material3.LinearProgressIndicator(
                         modifier = Modifier
@@ -2005,10 +2034,8 @@ private fun CollectionFoldersOnHome(
             )
             return@Column
         }
-        val vLock = LocalVerticalScrollLock.current
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            userScrollEnabled = !vLock.horizontalLocked,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -4282,8 +4309,11 @@ private fun HomeResultCard(
             ) {
             val ctx = LocalContext.current
             val rawModel = Artwork.model(item)
+            val sizedModel = remember(rawModel) {
+                PosterLoader.cellModel(rawModel as? String, 360, 540) ?: rawModel
+            }
             AsyncImage(
-                model = remember(rawModel) { com.zeroplay.app.ui.components.coilCrossfadeModel(ctx, rawModel) },
+                model = remember(sizedModel) { com.zeroplay.app.ui.components.coilCrossfadeModel(ctx, sizedModel) },
                 contentDescription = item.title,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
@@ -4360,9 +4390,7 @@ private fun HomeStreamingRow(onPickCompany: (String, Int, Int) -> Unit) {
     }
     Column(Modifier.fillMaxWidth()) {
         HomeSectionHeader("Streaming services")
-        val vLock = LocalVerticalScrollLock.current
         LazyRow(
-            userScrollEnabled = !vLock.horizontalLocked,
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -4938,9 +4966,7 @@ private fun HomeDiscoveryRow(
                 }
             }
         } else {
-            val vLock = LocalVerticalScrollLock.current
             LazyRow(
-                userScrollEnabled = !vLock.horizontalLocked,
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -4974,8 +5000,11 @@ private fun HomeDiscoveryCard(
         ) {
             val ctx = LocalContext.current
             val rawModel = Artwork.model(item)
+            val sizedModel = remember(rawModel) {
+                PosterLoader.cellModel(rawModel as? String, 360, 540) ?: rawModel
+            }
             AsyncImage(
-                model = remember(rawModel) { com.zeroplay.app.ui.components.coilCrossfadeModel(ctx, rawModel) },
+                model = remember(sizedModel) { com.zeroplay.app.ui.components.coilCrossfadeModel(ctx, sizedModel) },
                 contentDescription = item.title,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
