@@ -1,5 +1,10 @@
 # Changelog — ZeroPlay
 
+## 2.1.0
+- **More optimization**
+- **Cut down unnecessary resources wastage**
+- **fixed remaining minor bugs**
+
 ## 2.0.0
 - **Advanced torrent supoort**
 - **Clean Player UI**
