@@ -303,6 +303,16 @@ class ZeroPlayApp : Application() {
                             "phone/tablet detected (${com.zeroplay.app.tv.TvMode.describe(this@ZeroPlayApp)})",
                         )
                     }
+                    // First-install defaults (runs once on fresh install / after Clear App data):
+                    // Performance booster ON, Full screen app mode OFF (phone/tablet),
+                    // Poster scroll animation OFF. Users can toggle any of these in Settings later.
+                    runCatching { store.setPerfMode(true) }
+                    if (!com.zeroplay.app.tv.TvMode.isTv) {
+                        runCatching { store.setFullscreenOff(true) }
+                    }
+                    runCatching {
+                        com.zeroplay.app.ui.components.ScrollReveal.setEnabled(this@ZeroPlayApp, false)
+                    }
                     store.setTvSeeded(true)
                 }
                 if (com.zeroplay.app.tv.TvMode.isTv &&
@@ -1140,7 +1150,7 @@ class ZeroPlayApp : Application() {
                 .build()
             val loader = ImageLoader.Builder(this)
                 .okHttpClient(client)
-                .crossfade(com.zeroplay.app.ui.components.ZeroPlayMotion.IMAGE_CROSSFADE_MS)
+                .crossfade(true)
                 .components {
                     add(coil.decode.SvgDecoder.Factory())
                     add(com.zeroplay.app.reader.coil.TachiyomiReaderDecoder.Factory())
