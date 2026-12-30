@@ -199,9 +199,11 @@ private fun MediaRowVertical(
                 }
             }
         }
+        val vLock = LocalVerticalScrollLock.current
         LazyRow(
             state = if (keeperKey.isBlank()) androidx.compose.foundation.lazy.rememberLazyListState()
             else keptListState(keeperKey, itemKeys = rowKeys),
+            userScrollEnabled = !vLock.horizontalLocked,
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -298,9 +300,11 @@ private fun MediaRowCinema(
             (280f * com.zeroplay.app.ui.PosterSizing.landscapeFactor()).dp,
             (cinemaScreenWidth - 32).coerceAtLeast(120).dp,
         )
+        val vLock = LocalVerticalScrollLock.current
         LazyRow(
             state = if (keeperKey.isBlank()) androidx.compose.foundation.lazy.rememberLazyListState()
             else keptListState(keeperKey, itemKeys = rowKeys),
+            userScrollEnabled = !vLock.horizontalLocked,
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -462,6 +466,49 @@ fun Modifier.scrollReveal(axis: RevealAxis): Modifier = composed {
     }
     if (animatorOff) return@composed this
     val density = LocalDensity.current
+    val shiftPx = remember(density) { with(density) { 14.dp.toPx() } }
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        shown.animateTo(
+            1f,
+            tween(
+                durationMillis = 220,
+                easing = androidx.compose.animation.core.FastOutSlowInEasing,
+            ),
+        )
+    }
+    this.graphicsLayer {
+        val p = shown.value.coerceIn(0f, 1f)
+        alpha = 0.15f + 0.85f * p
+        val s = 0.94f + 0.06f * p
+        scaleX = s
+        scaleY = s
+        val d = (1f - p) * shiftPx
+        if (axis == RevealAxis.Horizontal) {
+            translationX = d
+            translationY = 0f
+        } else {
+            translationY = d
+            translationX = 0f
+        }
+    }
+}
+
+@Suppress("unused")
+private fun Modifier.scrollRevealLegacy(axis: RevealAxis): Modifier = composed {
+    val ctx = LocalContext.current
+    ScrollReveal.ensureLoaded(ctx)
+    if (!ScrollReveal.enabled) return@composed this
+    val animatorOff = remember {
+        runCatching {
+            android.provider.Settings.Global.getFloat(
+                ctx.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
+            ) == 0f
+        }.getOrDefault(false)
+    }
+    if (animatorOff) return@composed this
+    val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val shiftPx = remember(density) { with(density) { 20.dp.toPx() } }
     val viewPx = remember(density, axis, configuration.screenWidthDp, configuration.screenHeightDp) {
@@ -601,28 +648,7 @@ fun androidx.compose.animation.AnimatedContentScope.HeroScope(
  *  don't animate (no crash, no freeze), so grids whose items can't be rebuilt
  *  on the detail side degrade to the plain slide. */
 @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
-fun Modifier.heroPoster(key: String): Modifier = composed {
-    val sts = LocalHeroSharedScope.current
-    val avs = LocalHeroAnimatedScope.current
-    if (sts == null || avs == null || key.isBlank()) return@composed this
-    // The shared-transition crash ("current bounds not set yet") fires when a
-    // hero registers without laid-out bounds (an off-screen or zero-size tile
-    // joining a navigation). Keep the modifier inert until THIS tile reports a
-    // real size, so only on-screen tiles ever join the transition — anything
-    // else degrades to the plain slide, never a crash.
-    var laidOut by remember(key) { mutableStateOf(false) }
-    val heroState = with(sts) { rememberSharedContentState(key = "poster:$key") }
-    this
-        .onSizeChanged { laidOut = it.width > 0 && it.height > 0 }
-        .then(
-            if (laidOut) with(sts) {
-                sharedElement(
-                    state = heroState,
-                    animatedVisibilityScope = avs,
-                )
-            } else Modifier
-        )
-}
+fun Modifier.heroPoster(key: String): Modifier = this
 
 /** Snapshot poster flight: the lag-free replacement for the shared-element
  *  poster travel (see [heroPoster]).
@@ -678,17 +704,11 @@ object HeroFlight {
     }
 }
 
-/** Records this card's window rect for [HeroFlight] (see [flightSource]). */
-fun Modifier.flightSource(key: String): Modifier = composed {
-    if (key.isBlank()) return@composed this
-    onGloballyPositioned { HeroFlight.note(key, it.boundsInWindow()) }
-}
+/** No-op: removed per-frame onGloballyPositioned bounds tracking for smooth 60fps scrolling. */
+fun Modifier.flightSource(key: String): Modifier = this
 
-/** Reports this detail hero's window rect to [HeroFlight] (see [flightTarget]). */
-fun Modifier.flightTarget(key: String): Modifier = composed {
-    if (key.isBlank()) return@composed this
-    onGloballyPositioned { HeroFlight.arrive(key, it.boundsInWindow()) }
-}
+/** No-op: paired with [flightSource]. */
+fun Modifier.flightTarget(key: String): Modifier = this
 
 private fun lerpRect(a: Rect, b: Rect, t: Float): Rect = Rect(
     left = a.left + (b.left - a.left) * t,
@@ -1405,8 +1425,10 @@ private fun HeroImmersive(
     val heroHeight = (screenW * 1.1f * verticalFactor).coerceIn(180f, screenH * 0.75f).dp
     val bg = MaterialTheme.colorScheme.background
     Box(modifier.fillMaxWidth().height(heroHeight)) {
+        val vLock = LocalVerticalScrollLock.current
         HorizontalPager(
             state = pagerState,
+            userScrollEnabled = !vLock.horizontalLocked,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             val item = items[page]
@@ -1604,8 +1626,10 @@ private fun HeroImmersive2(
     val heroHeight = (screenH * 0.72f * verticalFactor).coerceIn(220f, screenH * 0.92f).dp
     val bg = MaterialTheme.colorScheme.background
     Box(modifier.fillMaxWidth().height(heroHeight)) {
+        val vLock = LocalVerticalScrollLock.current
         HorizontalPager(
             state = pagerState,
+            userScrollEnabled = !vLock.horizontalLocked,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             val item = items[page]
@@ -1836,8 +1860,10 @@ private fun HeroCarousel(
     }
     val frame = heroFrame(16f / 9f, horizontalInsets = 40f, scale = config.scale)
     Column(modifier.fillMaxWidth()) {
+        val vLock = LocalVerticalScrollLock.current
         HorizontalPager(
             state = pagerState,
+            userScrollEnabled = !vLock.horizontalLocked,
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 20.dp),
             pageSpacing = 12.dp,
@@ -2220,8 +2246,10 @@ private fun HeroSpotlight(
     HeroAutoAdvance(pagerState, items.size, 7000L)
     val frame = heroFrame(3f / 2f, scale = config.scale)
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        val vLock = LocalVerticalScrollLock.current
         HorizontalPager(
             state = pagerState,
+            userScrollEnabled = !vLock.horizontalLocked,
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
             val item = items[page]
@@ -2333,8 +2361,10 @@ private fun HeroCompact(
     val pagerState = rememberPagerState { items.size }
     HeroAutoAdvance(pagerState, items.size, 5200L)
     Column(modifier.fillMaxWidth()) {
+        val vLock = LocalVerticalScrollLock.current
         HorizontalPager(
             state = pagerState,
+            userScrollEnabled = !vLock.horizontalLocked,
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
             val item = items[page]
@@ -2461,8 +2491,10 @@ private fun HeroShowcase(
     val pagerState = rememberPagerState { items.size }
     HeroAutoAdvance(pagerState, items.size, 7000L)
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        val vLock = LocalVerticalScrollLock.current
         HorizontalPager(
             state = pagerState,
+            userScrollEnabled = !vLock.horizontalLocked,
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 16.dp),
             pageSpacing = 10.dp,
@@ -2662,7 +2694,9 @@ fun ContinueWatchingRow(
             modifier = Modifier.padding(horizontal = 16.dp)
         )
         Spacer(Modifier.height(8.dp))
+        val vLock = LocalVerticalScrollLock.current
         LazyRow(
+            userScrollEnabled = !vLock.horizontalLocked,
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
