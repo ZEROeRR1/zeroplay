@@ -60,6 +60,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 object PosterEffects {
     const val NONE = "none"
@@ -217,56 +218,87 @@ data class PosterStyle(
     }
 }
 
+/** Process-wide shared cache for [PosterStyle] so cards & rows perform a single
+ *  O(1) snapshot read instead of launching 16 DataStore Flow collectors per cell. */
+private object PosterStyleCache {
+    private val started = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val lock = Any()
+    private var tvPerf = false
+    private var booster = false
+    private var blur = 0
+    private var corner = 14
+    private var titles = true
+    private var ratings = false
+    private var showType = true
+    private var showQuality = false
+    private var showEpBadges = true
+    private var glass = true
+    private var effects: Set<String> = emptySet()
+    private var auraColor = AuraColors.THEME
+    private var glowPoint = 0.5f to 0.14f
+    private var glowStrength = 55
+    private var posterType = PosterTypes.AUTO
+
+    private val flow = kotlinx.coroutines.flow.MutableStateFlow(PosterStyle())
+    var state by mutableStateOf(PosterStyle())
+        private set
+
+    private fun rebuildLocked() {
+        val perf = tvPerf || booster
+        flow.value = PosterStyle(
+            blur = if (perf) 0 else blur.coerceIn(0, 24),
+            corner = corner.coerceIn(0, 28),
+            showTitles = titles,
+            showRatings = ratings,
+            showType = showType,
+            showQuality = showQuality,
+            showEpBadges = showEpBadges,
+            glass = glass,
+            effects = if (perf) emptySet() else PosterEffects.normalizeSet(effects),
+            auraColor = AuraColors.normalize(auraColor),
+            glowX = glowPoint.first.coerceIn(0f, 1f),
+            glowY = glowPoint.second.coerceIn(0f, 1f),
+            glowStrength = if (perf) 0 else glowStrength.coerceIn(0, 100),
+            posterType = PosterTypes.normalize(posterType),
+        )
+    }
+
+    fun ensureStarted(app: ZeroPlayApp) {
+        if (!started.compareAndSet(false, true)) return
+        synchronized(lock) {
+            posterType = PosterTypes.normalize(app.store.posterTypeMemory)
+            rebuildLocked()
+        }
+        val scope = app.appScope
+        scope.launch(Dispatchers.Main.immediate) {
+            flow.collect { next ->
+                if (state != next) state = next
+            }
+        }
+        val s = app.store
+        scope.launch { s.tvPerfFlow().collect { v -> synchronized(lock) { tvPerf = v; rebuildLocked() } } }
+        scope.launch { s.perfModeFlow().collect { v -> synchronized(lock) { booster = v; rebuildLocked() } } }
+        scope.launch { s.posterBlurFlow().collect { v -> synchronized(lock) { blur = v; rebuildLocked() } } }
+        scope.launch { s.posterCornerFlow().collect { v -> synchronized(lock) { corner = v; rebuildLocked() } } }
+        scope.launch { s.posterShowTitlesFlow().collect { v -> synchronized(lock) { titles = v; rebuildLocked() } } }
+        scope.launch { s.posterShowRatingsFlow().collect { v -> synchronized(lock) { ratings = v; rebuildLocked() } } }
+        scope.launch { s.posterShowTypeFlow().collect { v -> synchronized(lock) { showType = v; rebuildLocked() } } }
+        scope.launch { s.posterShowQualityFlow().collect { v -> synchronized(lock) { showQuality = v; rebuildLocked() } } }
+        scope.launch { s.posterShowEpBadgesFlow().collect { v -> synchronized(lock) { showEpBadges = v; rebuildLocked() } } }
+        scope.launch { s.posterGlassFlow().collect { v -> synchronized(lock) { glass = v; rebuildLocked() } } }
+        scope.launch { s.posterEffectsFlow().collect { v -> synchronized(lock) { effects = v; rebuildLocked() } } }
+        scope.launch { s.posterAuraColorFlow().collect { v -> synchronized(lock) { auraColor = v; rebuildLocked() } } }
+        scope.launch { s.posterGlowPointFlow().collect { v -> synchronized(lock) { glowPoint = v; rebuildLocked() } } }
+        scope.launch { s.posterGlowStrengthFlow().collect { v -> synchronized(lock) { glowStrength = v; rebuildLocked() } } }
+        scope.launch { s.posterTypeFlow().collect { v -> synchronized(lock) { posterType = v; rebuildLocked() } } }
+    }
+}
+
 @Composable
 fun rememberPosterStyle(): PosterStyle {
     val app = LocalContext.current.applicationContext as ZeroPlayApp
-    val blurFlow = remember { app.store.posterBlurFlow() }
-    val cornerFlow = remember { app.store.posterCornerFlow() }
-    val titlesFlow = remember { app.store.posterShowTitlesFlow() }
-    val ratingsFlow = remember { app.store.posterShowRatingsFlow() }
-    val typeFlow = remember { app.store.posterShowTypeFlow() }
-    val qualityFlow = remember { app.store.posterShowQualityFlow() }
-    val epBadgesFlow = remember { app.store.posterShowEpBadgesFlow() }
-    val glassFlow = remember { app.store.posterGlassFlow() }
-    val effectsFlow = remember { app.store.posterEffectsFlow() }
-    val auraFlow = remember { app.store.posterAuraColorFlow() }
-    val glowPointFlow = remember { app.store.posterGlowPointFlow() }
-    val glowStrengthFlow = remember { app.store.posterGlowStrengthFlow() }
-    val posterTypeFlow = remember { app.store.posterTypeFlow() }    // Television performance mode (Settings → TV & Remote): a TV stick is
-    val perfFlow = remember { app.store.tvPerfFlow() }
-    val tvPerf by perfFlow.collectAsState(initial = false)
-    val boosterFlow = remember { app.store.perfModeFlow() }
-    val booster by boosterFlow.collectAsState(initial = false)
-    val perf = tvPerf || booster
-    val blur by blurFlow.collectAsState(initial = 0)
-    val corner by cornerFlow.collectAsState(initial = 14)
-    val titles by titlesFlow.collectAsState(initial = true)
-    val ratings by ratingsFlow.collectAsState(initial = false)
-    val showType by typeFlow.collectAsState(initial = true)
-    val showQuality by qualityFlow.collectAsState(initial = false)
-    val showEpBadges by epBadgesFlow.collectAsState(initial = true)
-    val glass by glassFlow.collectAsState(initial = true)
-    val effects by effectsFlow.collectAsState(initial = emptySet())
-    val auraColor by auraFlow.collectAsState(initial = AuraColors.THEME)
-    val glowPoint by glowPointFlow.collectAsState(initial = 0.5f to 0.14f)
-    val glowStrength by glowStrengthFlow.collectAsState(initial = 55)
-    val posterType by posterTypeFlow.collectAsState(initial = app.store.posterTypeMemory)
-    return PosterStyle(
-        blur = if (perf) 0 else blur.coerceIn(0, 24),
-        corner = corner.coerceIn(0, 28),
-        showTitles = titles,
-        showRatings = ratings,
-        showType = showType,
-        showQuality = showQuality,
-        showEpBadges = showEpBadges,
-        glass = glass,
-        effects = if (perf) emptySet() else PosterEffects.normalizeSet(effects),
-        auraColor = AuraColors.normalize(auraColor),
-        glowX = glowPoint.first.coerceIn(0f, 1f),
-        glowY = glowPoint.second.coerceIn(0f, 1f),
-        glowStrength = if (perf) 0 else glowStrength.coerceIn(0, 100),
-        posterType = PosterTypes.normalize(posterType),
-    )
+    PosterStyleCache.ensureStarted(app)
+    return PosterStyleCache.state
 }
 
 /** The rounded shape a poster at [style] uses. */
@@ -457,7 +489,8 @@ fun PosterArt(
     // 0-1, and 0 when the light is not one of this card's treatments: every layer
     // below is skipped outright at zero, so a card without it pays nothing.
     val lightStrength = if (lit) style.glowStrength.coerceIn(0, 100) / 100f else 0f
-    val clock = if (sheened || ringed) {
+    val reducedMotion = com.zeroplay.app.ui.components.ZeroPlayMotion.isReducedMotion(LocalContext.current)
+    val clock = if ((sheened || ringed) && !reducedMotion) {
         rememberInfiniteTransition(label = "poster-effect")
     } else {
         null

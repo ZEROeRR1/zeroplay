@@ -251,7 +251,7 @@ object PosterLoader {
         val built = ImageRequest.Builder(ZeroPlayApp.instance)
             .data(u)
             .size(w, h)
-            .crossfade(180)
+            .crossfade(com.zeroplay.app.ui.components.ZeroPlayMotion.IMAGE_CROSSFADE_MS)
             .memoryCacheKey(key)
             .build()
         val stable = cellRequests.putIfAbsent(key, built) ?: built
@@ -358,7 +358,7 @@ object PosterLoader {
         fileRequests[name]?.let { return it }
         val built = ImageRequest.Builder(ZeroPlayApp.instance)
             .data(file)
-            .crossfade(180)
+            .crossfade(com.zeroplay.app.ui.components.ZeroPlayMotion.IMAGE_CROSSFADE_MS)
             .memoryCacheKey("zeroplay-poster:" + name)
             // The bytes are already persisted by this object; Coil keeping a
             // second copy of every poster in its own disk cache is pure waste.

@@ -1,21 +1,42 @@
 package com.zeroplay.app.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.zeroplay.app.ZeroPlayApp
 import com.zeroplay.app.data.CatalogRow
 import com.zeroplay.app.data.MediaItem
 import com.zeroplay.app.data.NsfwGate
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private object NsfwEnabledCache {
+    private val started = AtomicBoolean(false)
+    var enabled by mutableStateOf(NsfwGate.enabled)
+        private set
+
+    fun ensureStarted(app: ZeroPlayApp) {
+        if (!started.compareAndSet(false, true)) return
+        app.appScope.launch {
+            app.store.nsfwEnabledFlow().collect { v ->
+                withContext(Dispatchers.Main.immediate) {
+                    if (enabled != v) enabled = v
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun rememberNsfwEnabled(): Boolean {
     val app = LocalContext.current.applicationContext as ZeroPlayApp
-    val flow = remember { app.store.nsfwEnabledFlow() }
-    val on by flow.collectAsState(initial = NsfwGate.enabled)
-    return on
+    NsfwEnabledCache.ensureStarted(app)
+    return NsfwEnabledCache.enabled
 }
 
 @Composable
