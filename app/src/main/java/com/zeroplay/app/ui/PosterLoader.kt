@@ -28,6 +28,8 @@ object PosterLoader {
     private const val FILE_REQUESTS_MAX = 1024
     private val cellRequests = ConcurrentHashMap<String, ImageRequest>()
     private const val CELL_REQUESTS_MAX = 1024
+    private val prefetchedCells = ConcurrentHashMap.newKeySet<String>()
+    private const val PREFETCHED_CELLS_MAX = 512
 
     private val pending = ConcurrentHashMap<String, MutableState<Long>>()
 
@@ -128,6 +130,7 @@ object PosterLoader {
     fun clearMemory() {
         stills.clear()
         stillPending.clear()
+        prefetchedCells.clear()
     }
 
     /** First frames already fetched this session, keyed by URL. */
@@ -252,6 +255,8 @@ object PosterLoader {
             .data(u)
             .size(w, h)
             .crossfade(false)
+            .allowRgb565(true)
+            .allowHardware(true)
             .memoryCacheKey(key)
             .build()
         val stable = cellRequests.putIfAbsent(key, built) ?: built
@@ -259,6 +264,21 @@ object PosterLoader {
             cellRequests.keys.firstOrNull { it != key }?.let { cellRequests.remove(it) }
         }
         return stable
+    }
+
+    /** Silently warms Coil's memory/disk cache for an upcoming poster cell while
+     *  scrolling is idle, sharing the exact same [cellModel] memory cache key. */
+    fun prefetchCell(url: String?, widthPx: Int = 360, heightPx: Int = 540) {
+        val req = cellModel(url, widthPx, heightPx) as? ImageRequest ?: return
+        val key = req.memoryCacheKey?.key ?: return
+        if (!prefetchedCells.add(key)) return
+        if (prefetchedCells.size > PREFETCHED_CELLS_MAX) {
+            prefetchedCells.clear()
+            prefetchedCells.add(key)
+        }
+        runCatching {
+            coil.Coil.imageLoader(ZeroPlayApp.instance).enqueue(req)
+        }
     }
 
     fun haloModel(model: Any?, blurDp: Int): Any? {
@@ -358,7 +378,9 @@ object PosterLoader {
         fileRequests[name]?.let { return it }
         val built = ImageRequest.Builder(ZeroPlayApp.instance)
             .data(file)
-            .crossfade(com.zeroplay.app.ui.components.ZeroPlayMotion.IMAGE_CROSSFADE_MS)
+            .crossfade(false)
+            .allowRgb565(true)
+            .allowHardware(true)
             .memoryCacheKey("zeroplay-poster:" + name)
             // The bytes are already persisted by this object; Coil keeping a
             // second copy of every poster in its own disk cache is pure waste.
