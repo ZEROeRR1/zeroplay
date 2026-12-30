@@ -22,23 +22,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
-import com.zeroplay.app.tv.TvMode
 
 /**
- * Single centralized motion system for ZeroPlay.
+ * Single centralized motion system for ZeroPlay (60Hz pure Coil mode).
  *
- * Design rules:
- * 1. GPU-only (graphicsLayer alpha/scale/translation) — zero per-frame layout
- *    measurement (no onGloballyPositioned / boundsInWindow) and zero offscreen blur.
- * 2. One consistent easing curve & duration family across posters, dialogs, and
- *    screen navigation so the entire app feels cohesive at 60Hz+.
- * 3. Automatically respects Android's "Remove animations" setting and TV mode.
+ * Poster cards stay locked in place during scrolling (no per-card Animatable
+ * or graphicsLayer reveal) so Coil handles image crossfades natively without
+ * competing with the 16.6ms 60Hz VSYNC budget.
  */
 object ZeroPlayMotion {
 
@@ -46,7 +37,7 @@ object ZeroPlayMotion {
     val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
     val StandardEasing: Easing = FastOutSlowInEasing
 
-    const val POSTER_REVEAL_MS = 200
+    const val POSTER_REVEAL_MS = 0
     const val IMAGE_CROSSFADE_MS = 160
     const val NAV_DURATION_MS = 240
     const val DIALOG_DURATION_MS = 170
@@ -72,46 +63,10 @@ object ZeroPlayMotion {
         return off
     }
 
-    // ---- Content / Poster Entrance (GPU-only, zero layout tracking) ----
-    fun Modifier.posterReveal(axis: RevealAxis): Modifier = composed {
-        val ctx = LocalContext.current
-        ScrollReveal.ensureLoaded(ctx)
-        if (!ScrollReveal.enabled || isReducedMotion(ctx) || TvMode.current()) {
-            return@composed this
-        }
-        val density = LocalDensity.current
-        val shiftPx = remember(density) { with(density) { 12.dp.toPx() } }
-        val progress = remember { Animatable(0f) }
-        LaunchedEffect(Unit) {
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = POSTER_REVEAL_MS,
-                    easing = EmphasizedDecelerate,
-                ),
-            )
-        }
-        this.graphicsLayer {
-            val p = progress.value.coerceIn(0f, 1f)
-            alpha = 0.20f + 0.80f * p
-            val s = 0.95f + 0.05f * p
-            scaleX = s
-            scaleY = s
-            val offset = (1f - p) * shiftPx
-            if (axis == RevealAxis.Horizontal) {
-                translationX = offset
-                translationY = 0f
-            } else {
-                translationY = offset
-                translationX = 0f
-            }
-        }
-    }
+    // ---- Content / Poster Entrance (disabled: pure Coil crossfade) ----
+    fun Modifier.posterReveal(axis: RevealAxis): Modifier = this
 
     // ---- Coil Native Image Crossfade ----
-    // ZeroPlayApp configures Coil's global ImageLoader with IMAGE_CROSSFADE_MS,
-    // so when using the standard duration without reduced-motion we return the
-    // cached model directly (zero extra ImageRequest allocations per cell).
     fun imageModel(
         context: Context,
         model: Any?,

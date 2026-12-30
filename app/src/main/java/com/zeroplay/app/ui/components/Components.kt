@@ -369,7 +369,9 @@ fun PosterImage(
     // Keep the request model stable: otherwise each recomposition makes Coil restart its painter.
     val ctx = LocalContext.current
     val imageModel = remember(model, attempt, epoch) {
-        coilCrossfadeModel(ctx, PosterLoader.retryModel(model, attempt, epoch))
+        val base = if (attempt == 0 && epoch == 0L) model
+        else PosterLoader.retryModel(model, attempt, epoch)
+        coilCrossfadeModel(ctx, base)
     }
     AsyncImage(
         model = imageModel,
@@ -433,9 +435,8 @@ object ScrollReveal {
     }
 }
 
-/** Centralized GPU-only poster reveal (see [ZeroPlayMotion.posterReveal]). */
-fun Modifier.scrollReveal(axis: RevealAxis): Modifier =
-    with(ZeroPlayMotion) { posterReveal(axis) }
+/** Pure Coil mode: poster reveal removed so scrolling cards never run per-card Animatable work. */
+fun Modifier.scrollReveal(axis: RevealAxis): Modifier = this
 
 /** Scroll-driven grid reveal (see [scrollReveal]): cells dim/shrink while
  *  outside the viewport and brighten/grow into place as they scroll in —
