@@ -23,9 +23,11 @@ object PosterLoader {
 
     private const val DISK_BUDGET_BYTES = 400L * 1024 * 1024
 
-    // Keep Coil request identity stable for persisted poster models across recompositions.
+    // Keep Coil request identity stable for persisted & sized poster models across recompositions.
     private val fileRequests = ConcurrentHashMap<String, ImageRequest>()
     private const val FILE_REQUESTS_MAX = 1024
+    private val cellRequests = ConcurrentHashMap<String, ImageRequest>()
+    private const val CELL_REQUESTS_MAX = 1024
 
     private val pending = ConcurrentHashMap<String, MutableState<Long>>()
 
@@ -36,7 +38,7 @@ object PosterLoader {
     /** Bounded worker pool: decodes are heavy (multi-MB buffers) and running
      *  them two-at-a-time keeps the memory churn low and predictable instead of
      *  a hundred parallel allocations. */
-    private val prepExecutor = Executors.newFixedThreadPool(8) { r ->
+    private val prepExecutor = Executors.newFixedThreadPool(2) { r ->
         Thread(r, "zeroplay-poster-prep").apply {
             isDaemon = true
             priority = Thread.MIN_PRIORITY
@@ -87,6 +89,7 @@ object PosterLoader {
         }
 
         val name = hashOf(u)
+        fileRequests[name]?.let { return it }
         existingFile(name)?.let { return request(it, name) }
 
         if (u.startsWith(DATA_IMAGE)) {
@@ -241,11 +244,21 @@ object PosterLoader {
     fun cellModel(url: String?, widthPx: Int, heightPx: Int): Any? {
         val u = normalize(url) ?: return null
         if (!u.startsWith("http://") && !u.startsWith("https://")) return model(u)
-        return ImageRequest.Builder(ZeroPlayApp.instance)
+        val w = widthPx.coerceAtLeast(1)
+        val h = heightPx.coerceAtLeast(1)
+        val key = "zeroplay-cell:${w}x${h}:" + fnv1a(u)
+        cellRequests[key]?.let { return it }
+        val built = ImageRequest.Builder(ZeroPlayApp.instance)
             .data(u)
-            .size(widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1))
-            .memoryCacheKey("zeroplay-cell:${widthPx}x${heightPx}:" + fnv1a(u))
+            .size(w, h)
+            .crossfade(180)
+            .memoryCacheKey(key)
             .build()
+        val stable = cellRequests.putIfAbsent(key, built) ?: built
+        if (cellRequests.size > CELL_REQUESTS_MAX) {
+            cellRequests.keys.firstOrNull { it != key }?.let { cellRequests.remove(it) }
+        }
+        return stable
     }
 
     fun haloModel(model: Any?, blurDp: Int): Any? {
@@ -345,6 +358,7 @@ object PosterLoader {
         fileRequests[name]?.let { return it }
         val built = ImageRequest.Builder(ZeroPlayApp.instance)
             .data(file)
+            .crossfade(180)
             .memoryCacheKey("zeroplay-poster:" + name)
             // The bytes are already persisted by this object; Coil keeping a
             // second copy of every poster in its own disk cache is pure waste.
