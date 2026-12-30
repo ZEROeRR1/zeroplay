@@ -103,6 +103,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -212,6 +213,18 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {    private val m
 
     private val _loading = MutableStateFlow(true)
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
+
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    private val _refreshNotice = MutableStateFlow<Pair<Long, String>?>(null)
+    val refreshNotice: StateFlow<Pair<Long, String>?> = _refreshNotice.asStateFlow()
+
+    private var refreshToken = 0L
+
+    fun consumeRefreshNotice() {
+        _refreshNotice.value = null
+    }
 
     private val _selection = MutableStateFlow<List<String>>(emptyList())
     val selection: StateFlow<List<String>> = _selection.asStateFlow()
@@ -408,12 +421,51 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {    private val m
     }
 
     fun refreshFeed() {
+        val myToken = ++refreshToken
+        val startedAt = System.currentTimeMillis()
+        val prevCount = _rows.value.size
+        _refreshing.value = true
+        PosterLoader.bumpRetryEpoch()
         viewModelScope.launch {
             com.zeroplay.app.ui.Artwork.setManualRefreshActive(true)
+            // Immediately kick off fresh poster lookups for visible rows without clearing them.
+            val currentItems = _rows.value.flatMap { it.items }
+            if (currentItems.isNotEmpty()) {
+                com.zeroplay.app.ui.Artwork.forceRefreshItems(currentItems)
+            }
+            var timedOut = false
             try {
-                loadInternal(forceRefresh = true)
+                val completed = kotlinx.coroutines.withTimeoutOrNull(25_000L) {
+                    loadInternal(forceRefresh = true)
+                    true
+                } ?: false
+                timedOut = !completed
+                if (timedOut && myToken == refreshToken) {
+                    loadJob?.cancel()
+                }
+                val elapsed = System.currentTimeMillis() - startedAt
+                if (elapsed < 500L) {
+                    kotlinx.coroutines.delay(500L - elapsed)
+                }
+                if (myToken == refreshToken) {
+                    val freshItems = _rows.value.flatMap { it.items }
+                    if (freshItems.isNotEmpty()) {
+                        com.zeroplay.app.ui.Artwork.forceRefreshItems(freshItems)
+                    }
+                    val count = _rows.value.size
+                    val msg = when {
+                        timedOut && count > 0 -> "Refresh timed out — showing $count shelves"
+                        count == 0 -> "Couldn't refresh feed — check connection"
+                        count != prevCount -> "Refreshed $count shelves"
+                        else -> "Feed refreshed ($count shelves)"
+                    }
+                    _refreshNotice.value = System.currentTimeMillis() to msg
+                }
             } finally {
                 com.zeroplay.app.ui.Artwork.setManualRefreshActive(false)
+                if (myToken == refreshToken) {
+                    _refreshing.value = false
+                }
             }
         }
     }
@@ -564,8 +616,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {    private val m
                 }
                 latest = tokenized
                 if (tokenized.isEmpty()) return@collect
-                if (cached == null) {
+                if (cached == null || forceRefresh) {
                     if (token != loadToken) return@collect
+                    homeCache[key] = tokenized
                     _rows.value = tokenized
                     _loading.value = false
                 }
@@ -624,6 +677,8 @@ fun HomeScreen(nav: NavHostController) {
     val vm: HomeViewModel = viewModel()
     val rows by vm.rows.collectAsState()
     val loading by vm.loading.collectAsState()
+    val refreshing by vm.refreshing.collectAsState()
+    val refreshNotice by vm.refreshNotice.collectAsState()
     val selected by vm.selectedProvider.collectAsState()
     val selection by vm.selection.collectAsState()
     val providers by vm.providers.collectAsState()
@@ -673,6 +728,11 @@ fun HomeScreen(nav: NavHostController) {
     // UI thread — this is why the old version hid the button whenever that
     // lookup hadn't finished or transiently failed).
     val context = LocalContext.current
+    LaunchedEffect(refreshNotice) {
+        val notice = refreshNotice ?: return@LaunchedEffect
+        Toast.makeText(context, notice.second, Toast.LENGTH_SHORT).show()
+        vm.consumeRefreshNotice()
+    }
     val verifyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         vm.refresh()
     }
@@ -1485,21 +1545,21 @@ fun HomeScreen(nav: NavHostController) {
             }
             com.zeroplay.app.tv.TvHomeBottomFade(Modifier.align(Alignment.BottomCenter))
         } else {
-            var isPullRefreshing by remember { mutableStateOf(false) }
+            val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
             androidx.compose.material3.pulltorefresh.PullToRefreshBox(
-                isRefreshing = isPullRefreshing,
-                onRefresh = {
-                    isPullRefreshing = true
-                    scope.launch {
-                        com.zeroplay.app.ui.Artwork.setManualRefreshActive(true)
-                        try {
-                            vm.refreshFeed()
-                            kotlinx.coroutines.delay(600L)
-                        } finally {
-                            com.zeroplay.app.ui.Artwork.setManualRefreshActive(false)
-                            isPullRefreshing = false
-                        }
-                    }
+                isRefreshing = refreshing,
+                onRefresh = { vm.refreshFeed() },
+                state = pullState,
+                indicator = {
+                    androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                        state = pullState,
+                        isRefreshing = refreshing,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding(),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
@@ -1508,11 +1568,22 @@ fun HomeScreen(nav: NavHostController) {
                         state = feedState,
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScrollDominant(vLock),
+                            .verticalScrollDominant(vLock)
+                            .graphicsLayer { alpha = if (refreshing) 0.62f else 1f },
                         // The taskbar floats over the feed, so the feed has to end below it
                         // rather than above a reserved strip (see LocalTaskbarInset).
                         contentPadding = PaddingValues(bottom = LocalTaskbarInset.current + 16.dp),
                         content = feedContent,
+                    )
+                }
+                if (refreshing) {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .statusBarsPadding(),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = Color.Transparent,
                     )
                 }
             }
