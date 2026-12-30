@@ -408,7 +408,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {    private val m
     }
 
     fun refreshFeed() {
-        viewModelScope.launch { loadInternal(forceRefresh = true) }
+        viewModelScope.launch {
+            com.zeroplay.app.ui.Artwork.setManualRefreshActive(true)
+            try {
+                loadInternal(forceRefresh = true)
+            } finally {
+                com.zeroplay.app.ui.Artwork.setManualRefreshActive(false)
+            }
+        }
     }
 
     private fun rowsFlowFor(
@@ -1478,17 +1485,36 @@ fun HomeScreen(nav: NavHostController) {
             }
             com.zeroplay.app.tv.TvHomeBottomFade(Modifier.align(Alignment.BottomCenter))
         } else {
-            ProvideVerticalScrollLock { vLock ->
-                LazyColumn(
-                    state = feedState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScrollDominant(vLock),
-                    // The taskbar floats over the feed, so the feed has to end below it
-                    // rather than above a reserved strip (see LocalTaskbarInset).
-                    contentPadding = PaddingValues(bottom = LocalTaskbarInset.current + 16.dp),
-                    content = feedContent,
-                )
+            var isPullRefreshing by remember { mutableStateOf(false) }
+            androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+                isRefreshing = isPullRefreshing,
+                onRefresh = {
+                    isPullRefreshing = true
+                    scope.launch {
+                        com.zeroplay.app.ui.Artwork.setManualRefreshActive(true)
+                        try {
+                            vm.refreshFeed()
+                            kotlinx.coroutines.delay(600L)
+                        } finally {
+                            com.zeroplay.app.ui.Artwork.setManualRefreshActive(false)
+                            isPullRefreshing = false
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                ProvideVerticalScrollLock { vLock ->
+                    LazyColumn(
+                        state = feedState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScrollDominant(vLock),
+                        // The taskbar floats over the feed, so the feed has to end below it
+                        // rather than above a reserved strip (see LocalTaskbarInset).
+                        contentPadding = PaddingValues(bottom = LocalTaskbarInset.current + 16.dp),
+                        content = feedContent,
+                    )
+                }
             }
         }
 
