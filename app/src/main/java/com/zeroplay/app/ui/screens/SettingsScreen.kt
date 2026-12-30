@@ -4166,7 +4166,7 @@ private fun SubtitlesDefaultCard(app: ZeroPlayApp) {
 private fun FullscreenCard(app: ZeroPlayApp) {
     val scope = rememberCoroutineScope()
     val flow = remember { app.store.fullscreenOffFlow() }
-    val off by flow.collectAsState(initial = false)
+    val off by flow.collectAsState(initial = true)
 
     Column(Modifier.padding(16.dp)) {
         SettingsCardHeading(
@@ -6127,7 +6127,7 @@ private fun LoadingBannerCard(app: ZeroPlayApp) {    val scope = rememberCorouti
 private fun PerformanceBoosterCard(app: ZeroPlayApp) {
     val scope = rememberCoroutineScope()
     val flow = remember { app.store.perfModeFlow() }
-    val on by flow.collectAsState(initial = false)
+    val on by flow.collectAsState(initial = true)
     val tvFlow = remember { app.store.tvPerfFlow() }
     val tvOn by tvFlow.collectAsState(initial = false)
 
