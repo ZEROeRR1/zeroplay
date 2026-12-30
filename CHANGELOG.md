@@ -4,8 +4,6 @@
 - **More optimization**
 - **Cut down unnecessary resources wastage**
 - **fixed remaining minor bugs**
-
-## 2.0.0
 - **Advanced torrent supoort**
 - **Clean Player UI**
 - **Adaptive Server Ranker & Smart Discovery**
