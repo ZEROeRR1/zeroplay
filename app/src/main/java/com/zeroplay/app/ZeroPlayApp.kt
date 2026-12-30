@@ -1140,7 +1140,7 @@ class ZeroPlayApp : Application() {
                 .build()
             val loader = ImageLoader.Builder(this)
                 .okHttpClient(client)
-                .crossfade(true)
+                .crossfade(com.zeroplay.app.ui.components.ZeroPlayMotion.IMAGE_CROSSFADE_MS)
                 .components {
                     add(coil.decode.SvgDecoder.Factory())
                     add(com.zeroplay.app.reader.coil.TachiyomiReaderDecoder.Factory())
