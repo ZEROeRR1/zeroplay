@@ -111,6 +111,9 @@ import com.zeroplay.app.ui.components.GlassSearchField
 import com.zeroplay.app.ui.components.StaggerIn
 import com.zeroplay.app.ui.components.HeroFlight
 import com.zeroplay.app.ui.components.flightSource
+import com.zeroplay.app.ui.components.LocalVerticalScrollLock
+import com.zeroplay.app.ui.components.ProvideVerticalScrollLock
+import com.zeroplay.app.ui.components.verticalScrollDominant
 import com.zeroplay.app.ui.navigation.LocalTaskbarInset
 import com.zeroplay.app.ui.navigation.Routes
 import com.zeroplay.app.ui.rememberPosterScore
@@ -1181,10 +1184,12 @@ fun SearchScreen(
                 val gridStateKey = if (tvSearch) "search:$query|$activeEngine"
                     else "search:$query|$activeEngine|$effectiveExpanded"
                 if (!tvSearch && effectiveExpanded == null) {
+                    ProvideVerticalScrollLock { vLock ->
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
+                            .weight(1f)
+                            .verticalScrollDominant(vLock),
                         contentPadding = PaddingValues(
                             bottom = LocalTaskbarInset.current + 12.dp,
                         ),
@@ -1227,7 +1232,9 @@ fun SearchScreen(
                             item(key = "row|$pid") {
                                 // Settings -> Customize -> Poster cards: 112dp at "Default".
                                 val searchCellWidth = (112f * com.zeroplay.app.ui.PosterSizing.factor()).dp
+                                val rowLock = LocalVerticalScrollLock.current
                                 LazyRow(
+                                    userScrollEnabled = !rowLock.horizontalLocked,
                                     contentPadding = PaddingValues(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
@@ -1242,6 +1249,7 @@ fun SearchScreen(
                                 }
                             }
                         }
+                    }
                     }
                 } else {
                     if (!tvSearch && effectiveExpanded != null) {
@@ -1701,17 +1709,12 @@ private fun PhoneSearchCell(
             }
             }
         }
-        // Shrink-to-fit: the name shows in full, never cut mid-word.
-        var cellTitleSize by remember(item.title) { mutableFloatStateOf(12f) }
         Text(
             item.title,
             style = MaterialTheme.typography.bodySmall,
-            fontSize = cellTitleSize.sp,
+            fontSize = 12.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            onTextLayout = { r ->
-                if (r.hasVisualOverflow && cellTitleSize > 8f) cellTitleSize -= 1f
-            },
             modifier = Modifier.padding(top = 4.dp)
         )
     }

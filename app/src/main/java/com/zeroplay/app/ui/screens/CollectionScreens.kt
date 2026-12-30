@@ -188,6 +188,8 @@ import com.zeroplay.app.ui.components.GlassSearchField
 import com.zeroplay.app.ui.components.MediaRow
 import com.zeroplay.app.ui.components.GlassShape
 import com.zeroplay.app.ui.components.PosterImage
+import com.zeroplay.app.ui.components.ProvideVerticalScrollLock
+import com.zeroplay.app.ui.components.verticalScrollDominant
 import com.zeroplay.app.ui.navigation.Routes
 import com.zeroplay.app.ui.rememberPosterScore
 import com.zeroplay.app.ui.rememberPosterStyle
@@ -1098,6 +1100,7 @@ private fun FolderEditorPage(
             },
         )
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
         ) {
@@ -4091,9 +4094,12 @@ private fun FolderRowList(
     val rowKeys = remember(loaded) { loaded.distinctBy { it.key }.map { it.key } }
     val rowListState = if (keeperKey.isBlank()) androidx.compose.foundation.lazy.rememberLazyListState()
     else com.zeroplay.app.ui.components.keptListState(keeperKey, itemKeys = rowKeys)
+    ProvideVerticalScrollLock { vLock ->
     LazyColumn(
         state = rowListState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScrollDominant(vLock),
         contentPadding = PaddingValues(bottom = 24.dp),
     ) {
         items(loaded.distinctBy { it.key }, key = { it.key }) { row ->
@@ -4164,6 +4170,7 @@ private fun FolderRowList(
                 }
             )
         }
+    }
     }
 }
 

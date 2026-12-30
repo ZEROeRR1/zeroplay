@@ -54,6 +54,8 @@ import com.zeroplay.app.ZeroPlayApp
 import com.zeroplay.app.i18n.tr
 import com.zeroplay.app.lock.AppLock
 import com.zeroplay.app.tv.tvTextFieldKeys
+import com.zeroplay.app.ui.components.ProvideVerticalScrollLock
+import com.zeroplay.app.ui.components.verticalScrollDominant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -165,14 +167,18 @@ fun MyStuffScreen(nav: NavHostController, initial: String = MyStuff.LIBRARY) {
         if (tvPager) {
             Box(Modifier.fillMaxSize()) { MyStuffPage(nav, section) }
         } else {
-        androidx.compose.foundation.pager.HorizontalPager(
-            state = pager,
-            modifier = Modifier.fillMaxSize(),
-            // With one section there is nothing to swipe to, and a pager that
-            // still slides is a page the user can drag into empty space.
-            userScrollEnabled = strip.size > 1,
-        ) { page ->
-            MyStuffPage(nav, strip.getOrNull(page))
+        ProvideVerticalScrollLock { vLock ->
+            androidx.compose.foundation.pager.HorizontalPager(
+                state = pager,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScrollDominant(vLock),
+                // Yield to vertical scrolling inside Library / History / Downloads
+                // so diagonal thumb flicks never swipe sideways between tabs.
+                userScrollEnabled = strip.size > 1 && !vLock.horizontalLocked,
+            ) { page ->
+                MyStuffPage(nav, strip.getOrNull(page))
+            }
         }
         }
     }

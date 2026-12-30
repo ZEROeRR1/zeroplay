@@ -168,7 +168,10 @@ import com.zeroplay.app.ui.components.HeroBanner
 import com.zeroplay.app.ui.components.HeroConfig
 import com.zeroplay.app.ui.components.HeroStyles
 import com.zeroplay.app.ui.components.MediaRow
+import com.zeroplay.app.ui.components.LocalVerticalScrollLock
+import com.zeroplay.app.ui.components.ProvideVerticalScrollLock
 import com.zeroplay.app.ui.components.ShimmerRow
+import com.zeroplay.app.ui.components.verticalScrollDominant
 import com.zeroplay.app.ui.theme.pageBackground
 import com.zeroplay.app.ui.theme.rememberGlassTokens
 import com.zeroplay.app.ui.navigation.LocalTaskbarInset
@@ -1475,14 +1478,18 @@ fun HomeScreen(nav: NavHostController) {
             }
             com.zeroplay.app.tv.TvHomeBottomFade(Modifier.align(Alignment.BottomCenter))
         } else {
-            LazyColumn(
-                state = feedState,
-                modifier = Modifier.fillMaxSize(),
-                // The taskbar floats over the feed, so the feed has to end below it
-                // rather than above a reserved strip (see LocalTaskbarInset).
-                contentPadding = PaddingValues(bottom = LocalTaskbarInset.current + 16.dp),
-                content = feedContent,
-            )
+            ProvideVerticalScrollLock { vLock ->
+                LazyColumn(
+                    state = feedState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScrollDominant(vLock),
+                    // The taskbar floats over the feed, so the feed has to end below it
+                    // rather than above a reserved strip (see LocalTaskbarInset).
+                    contentPadding = PaddingValues(bottom = LocalTaskbarInset.current + 16.dp),
+                    content = feedContent,
+                )
+            }
         }
 
         if (!TvMode.current()) {
@@ -1901,8 +1908,10 @@ private fun CollectionFoldersOnHome(
             )
             return@Column
         }
+        val vLock = LocalVerticalScrollLock.current
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
+            userScrollEnabled = !vLock.horizontalLocked,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -4252,7 +4261,9 @@ private fun HomeStreamingRow(onPickCompany: (String, Int, Int) -> Unit) {
     }
     Column(Modifier.fillMaxWidth()) {
         HomeSectionHeader("Streaming services")
+        val vLock = LocalVerticalScrollLock.current
         LazyRow(
+            userScrollEnabled = !vLock.horizontalLocked,
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -4828,7 +4839,9 @@ private fun HomeDiscoveryRow(
                 }
             }
         } else {
+            val vLock = LocalVerticalScrollLock.current
             LazyRow(
+                userScrollEnabled = !vLock.horizontalLocked,
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
