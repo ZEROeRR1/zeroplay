@@ -189,6 +189,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -1033,6 +1035,39 @@ fun HomeScreen(nav: NavHostController) {
         }
     }
     val feedState = com.zeroplay.app.ui.components.keptListState("home", itemKeys = feedKeys)
+
+    // Idle-only predictive poster prefetch: stays completely silent during flings,
+    // then pre-decodes the next 2 upcoming shelves into Coil's RAM cache once settled.
+    if (!tvHome) {
+        LaunchedEffect(feedState, uniqueRows, feedKeys) {
+            if (uniqueRows.isEmpty()) return@LaunchedEffect
+            val rowByKey = uniqueRows.associateBy { it.key.ifBlank { "${it.providerName}|${it.title}" } }
+            androidx.compose.runtime.snapshotFlow { feedState.isScrollInProgress }
+                .distinctUntilChanged()
+                .collectLatest { scrolling ->
+                    if (scrolling) return@collectLatest
+                    delay(180L)
+                    if (feedState.isScrollInProgress) return@collectLatest
+                val lastVisible = feedState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                val upcoming = buildList {
+                    for (i in (lastVisible + 1) until feedKeys.size) {
+                        val row = rowByKey[feedKeys[i]] ?: continue
+                        add(row)
+                        if (size >= 2) break
+                    }
+                }
+                if (upcoming.isNotEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        upcoming.forEach { row ->
+                            row.items.take(6).forEach { item ->
+                                PosterLoader.prefetchCell(item.posterUrl, 360, 540)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     val onOpenMedia = remember(nav) {
         { item: MediaItem ->
