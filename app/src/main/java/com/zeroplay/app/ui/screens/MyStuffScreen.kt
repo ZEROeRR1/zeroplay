@@ -49,7 +49,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
-import androidx.compose.ui.platform.LocalContext
 import com.zeroplay.app.ZeroPlayApp
 import com.zeroplay.app.i18n.tr
 import com.zeroplay.app.lock.AppLock

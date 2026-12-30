@@ -107,7 +107,6 @@ import com.zeroplay.app.ui.Artwork
 import com.zeroplay.app.ui.PosterLoader
 import com.zeroplay.app.ui.RatingBadge
 import com.zeroplay.app.ui.components.EmptyState
-import com.zeroplay.app.ui.components.GlassSearchField
 import com.zeroplay.app.ui.components.StaggerIn
 import com.zeroplay.app.ui.components.HeroFlight
 import com.zeroplay.app.ui.components.flightSource
@@ -133,7 +132,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.launch
 
 @OptIn(FlowPreview::class)
 class SearchViewModel(
@@ -1660,7 +1658,7 @@ private fun PhoneSearchCell(
     val badge = rememberPosterScore(item, style)
     // Snapshot flight (see HeroFlight): same key shape as PosterCard.
     val flightKey = if (heroNamespace.isBlank()) item.uniqueId else heroNamespace + ":" + item.uniqueId
-    Column(modifier.clickable { HeroFlight.arm(flightKey, Artwork.model(item)); onOpen() }) {
+    Column(modifier.clickable { onOpen() }) {
         val phoneCinema = style.isCinema(false)
         val hero = if (phoneCinema) Artwork.heroModel(item) else null
         // Lookahead-crash guard: the aspect sizer stays outer; the shared hero

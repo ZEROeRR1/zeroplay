@@ -56,6 +56,8 @@ import com.zeroplay.app.data.AnimeReleaseCalendarRepository
 import com.zeroplay.app.data.MediaType
 import com.zeroplay.app.tv.tvPress
 import com.zeroplay.app.data.ReleaseCalendarRepository
+import com.zeroplay.app.ui.components.ProvideVerticalScrollLock
+import com.zeroplay.app.ui.components.verticalScrollDominant
 import com.zeroplay.app.ui.navigation.Routes
 import java.time.Instant
 import java.time.ZoneId
@@ -110,11 +112,19 @@ fun AnimeCalendarScreen(nav: NavHostController) {
                 scope.launch { runCatching { pager.animateScrollToPage(TAB_SERIES) } }
             }
         }
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
-            when (page) {
-                TAB_MOVIES -> TmdbCalendarPage(nav, ReleaseCalendarRepository.Kind.MOVIE)
-                TAB_SERIES -> TmdbCalendarPage(nav, ReleaseCalendarRepository.Kind.TV)
-                else -> AnimePage(nav)
+        ProvideVerticalScrollLock { vLock ->
+            HorizontalPager(
+                state = pager,
+                userScrollEnabled = !vLock.horizontalLocked,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScrollDominant(vLock),
+            ) { page ->
+                when (page) {
+                    TAB_MOVIES -> TmdbCalendarPage(nav, ReleaseCalendarRepository.Kind.MOVIE)
+                    TAB_SERIES -> TmdbCalendarPage(nav, ReleaseCalendarRepository.Kind.TV)
+                    else -> AnimePage(nav)
+                }
             }
         }
     }
