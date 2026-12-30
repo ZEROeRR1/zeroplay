@@ -20,7 +20,6 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -150,6 +149,7 @@ import com.zeroplay.app.ui.screens.SettingsScreen
 import com.zeroplay.app.ui.screens.StatsScreen
 import com.zeroplay.app.ui.screens.TmdbGridScreen
 import com.zeroplay.app.ui.screens.TrackerShelfScreen
+import com.zeroplay.app.ui.components.ZeroPlayMotion
 import com.zeroplay.app.ui.components.zeroplayWobble
 import com.zeroplay.app.ui.theme.ZeroPlayThemeMode
 import com.zeroplay.app.ui.theme.rememberGlassTokens
@@ -1152,18 +1152,15 @@ fun AppRoot(themeKey: String = ZeroPlayThemeMode.DEFAULT.key) {
                     BarMetrics.inset(navStyle) + navBarBottom
                 } else 0.dp
             ) {
-                SharedTransitionLayout {
-                    CompositionLocalProvider(LocalHeroSharedScope provides this@SharedTransitionLayout) {
-                // Snapshot poster flight (see HeroFlight): one flat picture
-                // gliding over the transition, cleared when it lands.
-                com.zeroplay.app.ui.components.HeroFlightLayer()
+                // Removed unused root SharedTransitionLayout (LookaheadScope)
+                // to eliminate double layout/measure passes during 60Hz scrolling.
                 NavHost(
                     navController = nav,
                     startDestination = Routes.HOME,
-                    enterTransition = { fadeIn(tween(280)) + slideInHorizontally(tween(280)) { it / 4 } },
-                    exitTransition = { fadeOut(tween(280)) + slideOutHorizontally(tween(280)) { -it / 4 } },
-                    popEnterTransition = { fadeIn(tween(280)) + slideInHorizontally(tween(280)) { -it / 4 } },
-                    popExitTransition = { fadeOut(tween(280)) + slideOutHorizontally(tween(280)) { it / 4 } },
+                    enterTransition = ZeroPlayMotion.Nav.enter(),
+                    exitTransition = ZeroPlayMotion.Nav.exit(),
+                    popEnterTransition = ZeroPlayMotion.Nav.popEnter(),
+                    popExitTransition = ZeroPlayMotion.Nav.popExit(),
                     modifier = Modifier
                         .padding(padding)
                         // A page with no bottom bar (a detail page, a grid)
@@ -1401,8 +1398,6 @@ fun AppRoot(themeKey: String = ZeroPlayThemeMode.DEFAULT.key) {
                 val autoplay = entry.arguments?.getString("autoplay") == "1"
                 DetailScreen(nav, providerId, type, mediaId, title, poster, rawType, episodeId, startPos, autoplay)
             } }
-                }
-            }
                 }
             }
         }
