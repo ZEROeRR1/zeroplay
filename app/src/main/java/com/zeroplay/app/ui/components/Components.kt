@@ -412,6 +412,7 @@ enum class RevealAxis { Horizontal, Vertical }
  *  future toggle wires into; flipping [enabled] recomposes the cards. */
 object ScrollReveal {
     private const val PREFS = "zeroplay_ui"
+    @Volatile
     private var loaded = false
     var enabled by mutableStateOf(true)
         private set
@@ -435,8 +436,9 @@ object ScrollReveal {
     }
 }
 
-/** Pure Coil mode: poster reveal removed so scrolling cards never run per-card Animatable work. */
-fun Modifier.scrollReveal(axis: RevealAxis): Modifier = this
+/** Hikari-style GPU-only poster reveal (see [ZeroPlayMotion.posterReveal]). */
+fun Modifier.scrollReveal(axis: RevealAxis): Modifier =
+    with(ZeroPlayMotion) { posterReveal(axis) }
 
 /** Scroll-driven grid reveal (see [scrollReveal]): cells dim/shrink while
  *  outside the viewport and brighten/grow into place as they scroll in —
