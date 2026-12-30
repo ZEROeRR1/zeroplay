@@ -4183,8 +4183,10 @@ private fun HomeResultCard(
                     .fillMaxSize()
                     .heroPoster(if (heroNamespace.isBlank()) item.uniqueId else heroNamespace + ":" + item.uniqueId)
             ) {
+            val ctx = LocalContext.current
+            val rawModel = Artwork.model(item)
             AsyncImage(
-                model = Artwork.model(item),
+                model = remember(rawModel) { com.zeroplay.app.ui.components.coilCrossfadeModel(ctx, rawModel) },
                 contentDescription = item.title,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
@@ -4873,8 +4875,10 @@ private fun HomeDiscoveryCard(
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
+            val ctx = LocalContext.current
+            val rawModel = Artwork.model(item)
             AsyncImage(
-                model = Artwork.model(item),
+                model = remember(rawModel) { com.zeroplay.app.ui.components.coilCrossfadeModel(ctx, rawModel) },
                 contentDescription = item.title,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,

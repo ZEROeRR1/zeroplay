@@ -837,25 +837,28 @@ private fun CatalogCard(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f),
                 modifier = Modifier.size(26.dp),
             )
+            val cellCtx = LocalContext.current
             if (cinema && hero != null && !hero.second) {
+                val raw = com.zeroplay.app.ui.PosterLoader.cellModel(hero.first as? String, 640, 360) ?: hero.first
                 AsyncImage(
-                    model = com.zeroplay.app.ui.PosterLoader.cellModel(hero.first as? String, 640, 360) ?: hero.first,
+                    model = remember(raw) { com.zeroplay.app.ui.components.coilCrossfadeModel(cellCtx, raw) },
                     contentDescription = item.title,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     alignment = com.zeroplay.app.ui.Artwork.CINEMA_ALIGNMENT
                 )
             } else {
+                val raw = if (cinema) {
+                    val u = hero?.first as? String
+                    com.zeroplay.app.ui.PosterLoader.cellModel(u, 640, 360) ?: hero?.first
+                } else {
+                    val u = Artwork.model(item) as? String
+                    // 2:3 grid cell: decode at cell size, not full
+                    // resolution (see PosterLoader.cellModel).
+                    com.zeroplay.app.ui.PosterLoader.cellModel(u, 360, 540) ?: Artwork.model(item)
+                }
                 AsyncImage(
-                    model = if (cinema) {
-                        val u = hero?.first as? String
-                        com.zeroplay.app.ui.PosterLoader.cellModel(u, 640, 360) ?: hero?.first
-                    } else {
-                        val u = Artwork.model(item) as? String
-                        // 2:3 grid cell: decode at cell size, not full
-                        // resolution (see PosterLoader.cellModel).
-                        com.zeroplay.app.ui.PosterLoader.cellModel(u, 360, 540) ?: Artwork.model(item)
-                    },
+                    model = remember(raw) { com.zeroplay.app.ui.components.coilCrossfadeModel(cellCtx, raw) },
                     contentDescription = item.title,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
