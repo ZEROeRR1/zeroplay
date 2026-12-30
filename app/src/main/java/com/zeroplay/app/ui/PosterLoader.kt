@@ -251,7 +251,7 @@ object PosterLoader {
         val built = ImageRequest.Builder(ZeroPlayApp.instance)
             .data(u)
             .size(w, h)
-            .crossfade(com.zeroplay.app.ui.components.ZeroPlayMotion.IMAGE_CROSSFADE_MS)
+            .crossfade(false)
             .memoryCacheKey(key)
             .build()
         val stable = cellRequests.putIfAbsent(key, built) ?: built

@@ -301,8 +301,32 @@ fun rememberPosterStyle(): PosterStyle {
     return PosterStyleCache.state
 }
 
-/** The rounded shape a poster at [style] uses. */
-fun PosterStyle.shape(): RoundedCornerShape = RoundedCornerShape(corner.dp)
+private object PosterShapes {
+    private val cache = Array(29) { RoundedCornerShape(it.dp) }
+    fun forCorner(corner: Int): RoundedCornerShape = cache[corner.coerceIn(0, 28)]
+}
+
+private val POSTER_SPOTLIGHT_BRUSH = Brush.verticalGradient(
+    0.45f to Color.Transparent,
+    1f to Color.Black.copy(alpha = 0.55f),
+)
+
+private val POSTER_TILT_BRUSH = Brush.linearGradient(
+    colors = listOf(
+        Color.White.copy(alpha = 0.20f),
+        Color.Transparent,
+        Color.Black.copy(alpha = 0.26f),
+    ),
+    start = Offset.Zero,
+    end = Offset.Infinite,
+)
+
+private val POSTER_SHEEN_BRUSH = Brush.horizontalGradient(
+    listOf(Color.Transparent, Color.White.copy(alpha = 0.17f), Color.Transparent)
+)
+
+/** The rounded shape a poster at [style] uses (cached, zero per-card allocation). */
+fun PosterStyle.shape(): RoundedCornerShape = PosterShapes.forCorner(corner)
 
 @Composable
 fun rememberPosterScore(item: MediaItem, style: PosterStyle): String? {
@@ -466,8 +490,8 @@ fun PosterArt(
     val shape = style.shape()
     val badges = rememberPosterBadges(item, style)
     val epPills = rememberPosterEpBadges(if (style.showEpBadges) item else null)
-    val glass = rememberGlassTokens()
-    val effects = PosterEffects.normalizeSet(style.effects)
+    val glass = if (style.glass) rememberGlassTokens() else null
+    val effects = if (style.effects.isEmpty()) emptySet() else PosterEffects.normalizeSet(style.effects)
     val tilted = PosterEffects.TILT in effects
     val sheened = PosterEffects.SHEEN in effects
     val ringed = PosterEffects.AURA in effects
@@ -626,22 +650,27 @@ fun PosterArt(
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .then(
-                    if (style.glass) Modifier.border(1.dp, glass.border, shape) else Modifier
+                    if (glass != null) Modifier.border(1.dp, glass.border, shape) else Modifier
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            // Behind the artwork: a cell whose image 403s/404s still reads as a
-            // poster slot instead of a blank rectangle.
-            Icon(
-                Icons.Filled.Movie,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f),
-                modifier = Modifier.size(28.dp),
-            )
-            PosterImage(
-                model = if (coilSize != null && model is String) {
+            // Only draw the placeholder vector when there is no artwork model
+            // so loaded scrolling cards don't pay hidden icon overdraw every frame.
+            if (model == null) {
+                Icon(
+                    Icons.Filled.Movie,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f),
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+            val resolvedModel = remember(model, coilSize) {
+                if (coilSize != null && model is String) {
                     com.zeroplay.app.ui.PosterLoader.cellModel(model, coilSize.first, coilSize.second) ?: model
-                } else model,
+                } else model
+            }
+            PosterImage(
+                model = resolvedModel,
                 contentDescription = contentDescription,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = contentScale,
@@ -654,12 +683,7 @@ fun PosterArt(
                 Box(
                     Modifier
                         .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.45f to Color.Transparent,
-                                1f to Color.Black.copy(alpha = 0.55f),
-                            )
-                        )
+                        .background(POSTER_SPOTLIGHT_BRUSH)
                 )
             }
             if (lightStrength > 0f) {
@@ -685,17 +709,7 @@ fun PosterArt(
                 Box(
                     Modifier
                         .matchParentSize()
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.20f),
-                                    Color.Transparent,
-                                    Color.Black.copy(alpha = 0.26f),
-                                ),
-                                start = Offset.Zero,
-                                end = Offset.Infinite,
-                            )
-                        )
+                        .background(POSTER_TILT_BRUSH)
                 )
             }
             if (sheened && sweep != null) {
@@ -706,11 +720,7 @@ fun PosterArt(
                             translationX = -size.width + sweep.value * size.width * 2f
                             rotationZ = 16f
                         }
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(Color.Transparent, Color.White.copy(alpha = 0.17f), Color.Transparent)
-                            )
-                        )
+                        .background(POSTER_SHEEN_BRUSH)
                 )
             }
             if (style.showRatings && badge != null) {
