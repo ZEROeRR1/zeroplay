@@ -1,5 +1,7 @@
 package com.zeroplay.app.data
 
+import androidx.compose.runtime.Immutable
+
 enum class ProviderType {
     STREMIO, UNIVERSAL, CS3, ZEROPLAY, NUVIO, SKYSTREAM, ANIYOMI, IPTV,
     VEGA,
@@ -29,6 +31,7 @@ enum class ProviderType {
         }
 }
 
+@Immutable
 data class ProviderConfig(
     val id: String,
     val name: String,
@@ -149,6 +152,7 @@ data class Userscript(
     val code: String,
 )
 
+@Immutable
 data class MediaItem(
     val providerId: String,
     val id: String,
@@ -185,6 +189,7 @@ data class MediaItem(
             .distinctBy { it.lowercase() }
 }
 
+@Immutable
 data class Episode(
     val number: Int,
     val id: String,
@@ -208,6 +213,7 @@ data class Episode(
 )
 
 /** One cast member from TMDB's `credits` — the detail page's Cast row. */
+@Immutable
 data class CastMember(
     val name: String,
     val character: String? = null,
@@ -215,6 +221,7 @@ data class CastMember(
 )
 
 /** One trailer/teaser from TMDB's `videos` — the detail page's Trailers row. */
+@Immutable
 data class Trailer(
     val youtubeKey: String,
     val name: String,
@@ -222,6 +229,7 @@ data class Trailer(
     val thumbnailUrl: String? = null,
 )
 
+@Immutable
 data class CompanyRef(
     val id: String,
     val name: String,
@@ -232,6 +240,7 @@ data class CompanyRef(
 /** A franchise: TMDB's `belongs_to_collection` plus the parts of that
  *  collection — "Shrek Collection" and its films, in the reference client's own
  *  row on the detail page. */
+@Immutable
 data class TitleCollection(
     val id: String,
     val name: String,
@@ -241,6 +250,7 @@ data class TitleCollection(
 /** The "Show Details" metadata block on the detail page, from a TMDB
  *  `/movie/{id}` or `/tv/{id}` response. Every field is optional: TMDB omits
  *  plenty of them, and a missing field simply drops out of the UI. */
+@Immutable
 data class TitleDetails(
     val status: String? = null,
     val runtimeMinutes: Int? = null,
@@ -267,6 +277,7 @@ data class TitleDetails(
 
 /** Everything the detail page's extra sections need — the details block, the
  *  Cast row and the Trailers row — fetched together in one TMDB call. */
+@Immutable
 data class TitleExtras(
     val details: TitleDetails? = null,
     val cast: List<CastMember> = emptyList(),
@@ -288,6 +299,7 @@ data class TitleExtras(
 )
 
 /** A single watch-history entry — what the user played and where they left off. */
+@Immutable
 data class HistoryEntry(
     val providerId: String,
     val mediaId: String,
@@ -306,6 +318,7 @@ data class HistoryEntry(
     val uniqueKey: String get() = "$providerId|$type|$mediaId|$episodeId"
 }
 
+@Immutable
 data class SubtitleSource(
     val lang: String,
     val url: String,
@@ -313,6 +326,7 @@ data class SubtitleSource(
     val headers: Map<String, String> = emptyMap(),
 )
 
+@Immutable
 data class DrmSpec(
     val kid: String? = null,
     val key: String? = null,
@@ -324,6 +338,7 @@ data class DrmSpec(
     val keyRequestParameters: Map<String, String> = emptyMap()
 )
 
+@Immutable
 data class StreamSource(
     val name: String,
     val url: String,
@@ -376,6 +391,7 @@ data class StreamSource(
         } ?: "u$url"
 }
 
+@Immutable
 data class CatalogRef(
     val providerId: String,
     val type: MediaType,
@@ -388,6 +404,7 @@ data class CatalogRef(
 enum class CatalogSourceKind { TMDB, PROVIDER, ITEMS }
 
 /** One catalog inside a folder: either a TMDB preset or an installed catalog. */
+@Immutable
 data class CatalogSource(
     val kind: CatalogSourceKind = CatalogSourceKind.TMDB,
     /** Display name of the source ("HBO", "Trending Now"). */
@@ -421,6 +438,7 @@ data class CatalogSource(
         }
 }
 
+@Immutable
 data class LibraryCategory(
     val id: String,
     val name: String,
@@ -442,6 +460,7 @@ data class LibraryCategory(
     }
 }
 
+@Immutable
 data class CollectionFolder(
     val id: String,
     val name: String,
@@ -509,6 +528,7 @@ object CoverKinds {
     fun normalize(kind: String?): String = if (kind in ALL) kind as String else NONE
 }
 
+@Immutable
 data class Collection(
     val id: String,
     val name: String,
@@ -536,6 +556,7 @@ data class Collection(
         get() = folders.flatMap { it.sources }.distinctBy { it.key }
 }
 
+@Immutable
 data class CatalogRow(
     val providerId: String = "",
     val providerName: String,

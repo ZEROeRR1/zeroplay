@@ -1109,10 +1109,13 @@ class ContentRepository(private val manager: ProviderManager) {
             val idx = NUVIO_PRIORITY.indexOf(p.config.name.lowercase())
             if (idx >= 0) idx else NUVIO_PRIORITY.size
         },
+        { p: ContentProvider -> -ProviderHealth.score(p.config.id) },
     )
 
-    private fun stremioOrder(originId: String): Comparator<ContentProvider> =
-        compareBy { p: ContentProvider -> if (p.config.id == originId) 0 else 1 }
+    private fun stremioOrder(originId: String): Comparator<ContentProvider> = compareBy(
+        { p: ContentProvider -> if (p.config.id == originId) 0 else 1 },
+        { p: ContentProvider -> -ProviderHealth.score(p.config.id) },
+    )
 
     private fun deviceFanOut(): Int {
         val cores = Runtime.getRuntime().availableProcessors()
@@ -1241,8 +1244,10 @@ class ContentRepository(private val manager: ProviderManager) {
                 lastWhy = t.javaClass.simpleName + (t.message?.let { ": ${it.take(80)}" } ?: "")
                 emptyList()
             }
-            val took = (System.currentTimeMillis() - at) / 1000
+            val elapsedMs = System.currentTimeMillis() - at
+            val took = elapsedMs / 1000
             if (got.isNotEmpty()) {
+                ProviderHealth.recordSuccess(p.config.id, elapsedMs)
                 val combined = supplementDubSubVariants(p, item, playEp, got, attemptBudgetMs)
                 providerOutcome.remove(p.config.id)
                 if (passSeq >= 0L) providerOutcomeSeq.remove(p.config.id)
@@ -1325,6 +1330,7 @@ class ContentRepository(private val manager: ProviderManager) {
                 val why = lastWhy ?: "no servers for this episode"
                 val said = providerStreamMessage(p)
                 val noAnswer = lastWhy != null || isNoAnswer(said)
+                if (noAnswer) ProviderHealth.recordFailure(p.config.id, timedOut)
                 providerOutcome[p.config.id] = when {
                     noAnswer -> "✗ " + (lastWhy ?: said ?: "the call never came back")
                     else -> "no servers"
@@ -3703,6 +3709,7 @@ class ContentRepository(private val manager: ProviderManager) {
                 }
             }
             .groupBy { it.config.type }
+            .mapValues { (_, list) -> list.sortedByDescending { ProviderHealth.score(it.config.id) } }
             .entries
             .sortedBy { rankOf(it.key) }
         val out = ArrayList<ContentProvider>(CROSS_EXT_MAX_TARGETS)
@@ -3919,6 +3926,7 @@ class ContentRepository(private val manager: ProviderManager) {
         var gotFailure: String? = null
         var gotTimedOut = false
         val streamsBudget = streamsTimeoutFor(p)
+        val extractAt = System.currentTimeMillis()
         val got: List<StreamSource> = gated(CROSS_EXT_EXTRACT_GATE, p.config.id) {
             withTimeoutOrNull(streamsBudget) {
                 cancellableCatching { p.getStreams(meta, ep) }
@@ -3929,6 +3937,9 @@ class ContentRepository(private val manager: ProviderManager) {
             } ?: run { gotTimedOut = true; emptyList<StreamSource>() }
         }
         if (got.isEmpty()) {
+            if (gotTimedOut || gotFailure != null) {
+                ProviderHealth.recordFailure(p.config.id, gotTimedOut)
+            }
             val why = when {
                 gotTimedOut ->
                     "extraction timed out after ${streamsBudget / 1000}s"
@@ -3938,8 +3949,9 @@ class ContentRepository(private val manager: ProviderManager) {
             recordStreamMessage(p, "Has the title and episode, but $why.")
             return emptyList<StreamSource>() to "has the title and episode, but $why"
         }
-        // Found here: clear this repo's diagnostic, and tag each server with the
+        // Found here: clear this repo's diagnostic, record health, and tag each server with the
         // repo it came from so the player's server list shows its origin.
+        ProviderHealth.recordSuccess(p.config.id, System.currentTimeMillis() - extractAt)
         recordStreamMessage(p, null)
         return tagGroup(
             got.map { s ->
