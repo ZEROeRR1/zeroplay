@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -29,8 +30,10 @@ object Artwork {
     private const val PREFS_NAME = "zeroplay_artwork_refresh"
     private const val KEY_LAST_AUTO_REFRESH = "last_auto_refresh_ms"
 
-    @Volatile
-    private var forceRefreshActive = false
+    private val manualRefreshCount = AtomicInteger(0)
+    private val manualRefreshSeen = ConcurrentHashMap.newKeySet<String>()
+
+    private fun isManualRefreshActive(): Boolean = manualRefreshCount.get() > 0
 
     fun shouldAutoRefreshOncePerDay(): Boolean {
         val prefs = runCatching {
@@ -51,9 +54,31 @@ object Artwork {
     }
 
     fun setManualRefreshActive(active: Boolean) {
-        forceRefreshActive = active
         if (active) {
-            markAutoRefreshCompleted()
+            if (manualRefreshCount.incrementAndGet() == 1) {
+                manualRefreshSeen.clear()
+                markAutoRefreshCompleted()
+            }
+        } else {
+            val next = manualRefreshCount.updateAndGet { cur -> (cur - 1).coerceAtLeast(0) }
+            if (next == 0) {
+                manualRefreshSeen.clear()
+            }
+        }
+    }
+
+    /** Re-fetches artwork for the provided items during a manual pull-to-refresh
+     *  without clearing existing images first (so cards don't flash blank). */
+    fun forceRefreshItems(items: List<MediaItem>, limit: Int = 120) {
+        if (items.isEmpty()) return
+        loadOnce()
+        var queued = 0
+        for (item in items) {
+            if (queued >= limit) break
+            val key = runCatching { keyOf(item) }.getOrNull() ?: continue
+            if (!manualRefreshSeen.add(key)) continue
+            enqueue(key, item)
+            queued++
         }
     }
 
@@ -155,20 +180,18 @@ object Artwork {
     fun prefetch(item: MediaItem) {
         val key = keyOf(item) ?: return
         loadOnce()
+        if (isManualRefreshActive()) {
+            if (manualRefreshSeen.add(key)) enqueue(key, item)
+            return
+        }
         val e = memory[key]
-        if (forceRefreshActive) {
-            enqueue(key, item)
-            return
-        }
         if (e != null) {
-            val freshEnough = (System.currentTimeMillis() - e.at < MISS_TTL_MS) &&
-                !shouldAutoRefreshOncePerDay()
-            if (freshEnough) return
-            if (shouldAutoRefreshOncePerDay()) markAutoRefreshCompleted()
+            // Per-entry 24h cache window: avoids the single-poster starvation bug
+            // while ensuring every poster refreshes automatically at most once per day.
+            if (System.currentTimeMillis() - e.at < AUTO_REFRESH_INTERVAL_MS) return
             enqueue(key, item)
             return
         }
-        if (shouldAutoRefreshOncePerDay()) markAutoRefreshCompleted()
         enqueue(key, item)
     }
 
@@ -183,32 +206,20 @@ object Artwork {
     fun retryMiss(item: MediaItem) {
         val key = keyOf(item) ?: return
         loadOnce()
+        if (isManualRefreshActive()) {
+            if (manualRefreshSeen.add(key)) enqueue(key, item)
+            return
+        }
         val e = memory[key]
-        if (forceRefreshActive) {
-            enqueue(key, item)
-            return
-        }
         if (e != null) {
-            if (!shouldAutoRefreshOncePerDay()) return
-            val fullMiss = e.poster.isNullOrBlank() && e.backdrop.isNullOrBlank()
-            if (fullMiss) {
-                if (System.currentTimeMillis() - e.at < AUTO_REFRESH_INTERVAL_MS) return
-                markAutoRefreshCompleted()
-                enqueue(key, item)
-                return
-            }
-            if (e.backdrop.isNullOrBlank() &&
-                System.currentTimeMillis() - e.at >= AUTO_REFRESH_INTERVAL_MS
-            ) {
-                markAutoRefreshCompleted()
+            val age = System.currentTimeMillis() - e.at
+            if (age < AUTO_REFRESH_INTERVAL_MS) return
+            if (e.poster.isNullOrBlank() || e.backdrop.isNullOrBlank()) {
                 enqueue(key, item)
             }
             return
         }
-        if (shouldAutoRefreshOncePerDay()) {
-            markAutoRefreshCompleted()
-            enqueue(key, item)
-        }
+        enqueue(key, item)
     }
 
     fun noteHeaderArt(item: MediaItem, poster: String?, backdrop: String?) {
@@ -238,27 +249,29 @@ object Artwork {
         loadOnce()
         val keys = runCatching { keysFor(item) }.getOrNull().orEmpty()
         if (keys.isEmpty()) return null
+        val manual = isManualRefreshActive()
         for (key in keys) {
             memory[key]?.let { e ->
-                pick(e)?.takeIf { s -> s.isNotBlank() }?.let { return it }
+                pick(e)?.takeIf { s -> s.isNotBlank() }?.let { cachedUrl ->
+                    if (manual && manualRefreshSeen.add(key)) {
+                        enqueue(key, item)
+                    }
+                    return cachedUrl
+                }
             }
         }
         val key = keys.first()
         val e = memory[key]
-        if (e != null) {
-            val freshEnough = (System.currentTimeMillis() - e.at < MISS_TTL_MS) &&
-                !shouldAutoRefreshOncePerDay()
-            if (freshEnough && !forceRefreshActive) return null
-            if (shouldAutoRefreshOncePerDay() || forceRefreshActive) {
-                markAutoRefreshCompleted()
-                enqueue(key, item)
-            }
+        if (manual) {
+            if (manualRefreshSeen.add(key)) enqueue(key, item)
             return null
         }
-        if (shouldAutoRefreshOncePerDay() || forceRefreshActive) {
-            markAutoRefreshCompleted()
+        if (e != null) {
+            if (System.currentTimeMillis() - e.at < AUTO_REFRESH_INTERVAL_MS) return null
             enqueue(key, item)
+            return null
         }
+        enqueue(key, item)
         return null
     }
 
