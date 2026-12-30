@@ -150,7 +150,6 @@ import com.zeroplay.app.ui.screens.StatsScreen
 import com.zeroplay.app.ui.screens.TmdbGridScreen
 import com.zeroplay.app.ui.screens.TrackerShelfScreen
 import com.zeroplay.app.ui.components.ZeroPlayMotion
-import com.zeroplay.app.ui.components.zeroplayWobble
 import com.zeroplay.app.ui.theme.ZeroPlayThemeMode
 import com.zeroplay.app.ui.theme.rememberGlassTokens
 import com.zeroplay.app.tv.TvMode
@@ -974,27 +973,24 @@ fun AppRoot(themeKey: String = ZeroPlayThemeMode.DEFAULT.key) {
     // the content — or opening another tab — swells it back to full size. The
     // connection sits on the Box that wraps the whole app, so every screen's
     // list feeds it without a single screen having to pass its scroll state up.
-    var barExpanded by remember { mutableStateOf(true) }
+    val barExpandedState = remember { mutableStateOf(true) }
+    val navStyleNow by rememberUpdatedState(NavStyles.normalize(navStyle))
+    val showBarNow by rememberUpdatedState(showBar && !isTv)
     val barScroll = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // Only ANIMATED floating bar actually changes shape on scroll;
+                // mutating state on CLASSIC/COMPACT/FLOATING caused needless
+                // recompositions during every vertical scroll fling.
+                if (!showBarNow || navStyleNow != NavStyles.ANIMATED) return Offset.Zero
                 val dy = available.y
-                // A few dp of slack: a fling's first event can be tiny, and the
-                // bar flipping on a one-pixel jitter looks broken.
-                //
-                // Scrolling DOWN into the page (dy > 0) is what fills the bar
-                // out to its full, labelled size; scrolling back UP (dy < 0)
-                // lets it draw in to the floating pill. That is the reference
-                // client's feel: the bar gets out of the way of the content you
-                // are moving towards, and comes back as a full bar the moment
-                // you head further down.
-                if (dy > 8f) barExpanded = true
-                else if (dy < -8f) barExpanded = false
+                if (dy > 8f && !barExpandedState.value) barExpandedState.value = true
+                else if (dy < -8f && barExpandedState.value) barExpandedState.value = false
                 return Offset.Zero
             }
         }
     }
-    LaunchedEffect(tabRoute) { barExpanded = true }
+    LaunchedEffect(tabRoute) { barExpandedState.value = true }
     // Consume-once: keyed ONLY on the request counter, never on the tab.
     // The old (homeRequest, tabRoute) keys re-fired on every tab switch, so
     // a stale request bounced a later Manga/any-tab tap straight back Home;
@@ -1021,36 +1017,43 @@ fun AppRoot(themeKey: String = ZeroPlayThemeMode.DEFAULT.key) {
         }
     }
 
-    val mouseView = LocalView.current
-    val mouseDrive = Modifier.onPreviewKeyEvent { event ->
-        if (!com.zeroplay.app.tv.MouseMode.enabled) return@onPreviewKeyEvent false
-        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-        val step = com.zeroplay.app.tv.MouseMode.STEP
-        when (event.key) {
-            Key.DirectionUp -> { com.zeroplay.app.tv.MouseMode.move(0f, -step); true }
-            Key.DirectionDown -> { com.zeroplay.app.tv.MouseMode.move(0f, step); true }
-            Key.DirectionLeft -> { com.zeroplay.app.tv.MouseMode.move(-step, 0f); true }
-            Key.DirectionRight -> { com.zeroplay.app.tv.MouseMode.move(step, 0f); true }
-            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                if (event.nativeKeyEvent.repeatCount != 0) return@onPreviewKeyEvent true
-                com.zeroplay.app.tv.MouseMode.clickAt(mouseView)
-                true
+    val tvModifiers = if (isTv) {
+        val mouseView = LocalView.current
+        Modifier
+            .padding(tvEdge)
+            .onPreviewKeyEvent { event ->
+                if (!com.zeroplay.app.tv.MouseMode.enabled) return@onPreviewKeyEvent false
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val step = com.zeroplay.app.tv.MouseMode.STEP
+                when (event.key) {
+                    Key.DirectionUp -> { com.zeroplay.app.tv.MouseMode.move(0f, -step); true }
+                    Key.DirectionDown -> { com.zeroplay.app.tv.MouseMode.move(0f, step); true }
+                    Key.DirectionLeft -> { com.zeroplay.app.tv.MouseMode.move(-step, 0f); true }
+                    Key.DirectionRight -> { com.zeroplay.app.tv.MouseMode.move(step, 0f); true }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        if (event.nativeKeyEvent.repeatCount != 0) return@onPreviewKeyEvent true
+                        com.zeroplay.app.tv.MouseMode.clickAt(mouseView)
+                        true
+                    }
+                    else -> false
+                }
             }
-            else -> false
-        }
-    }
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (event.nativeKeyEvent.repeatCount == 0) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> true
+                    else -> false
+                }
+            }
+    } else Modifier
 
-    val tvRepeatGuard = Modifier.onPreviewKeyEvent { event ->
-        if (!TvMode.isTv) return@onPreviewKeyEvent false
-        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-        if (event.nativeKeyEvent.repeatCount == 0) return@onPreviewKeyEvent false
-        when (event.key) {
-            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> true
-            else -> false
-        }
-    }
-
-    Box(Modifier.fillMaxSize().nestedScroll(barScroll).zeroplayWobble().padding(tvEdge).then(mouseDrive).then(tvRepeatGuard)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .then(if (showBar && !isTv && navStyleNow == NavStyles.ANIMATED) Modifier.nestedScroll(barScroll) else Modifier)
+            .then(tvModifiers)
+    ) {
         // The page backdrop, drawn here rather than by the Scaffold so the
         // translucent cards have something to be glass OVER (the Scaffold below
         // is transparent for exactly that reason).
@@ -1402,11 +1405,13 @@ fun AppRoot(themeKey: String = ZeroPlayThemeMode.DEFAULT.key) {
             }
         }
         if (showBar && !isTv) {
-            AppBottomBar(
+            // Read barExpandedState inside its own scope so toggling the
+            // animated bar never recomposes AppRoot / NavHost / HomeScreen.
+            AppBottomBarHost(
                 currentRoute = tabRoute,
                 hidden = visibleTabs,
                 navStyle = navStyle,
-                expanded = barExpanded,
+                expandedState = barExpandedState,
                 showLabels = showTabLabels,
                 onNavigate = { route -> Routes.navigateTab(nav, route) },
                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -1421,6 +1426,27 @@ fun AppRoot(themeKey: String = ZeroPlayThemeMode.DEFAULT.key) {
                 isScrolling = false,
             )
         }
-        TvMouseCursorOverlay()
+        if (isTv) TvMouseCursorOverlay()
     }
+}
+
+@Composable
+private fun AppBottomBarHost(
+    currentRoute: String?,
+    hidden: Set<String>,
+    navStyle: String,
+    expandedState: androidx.compose.runtime.State<Boolean>,
+    showLabels: Boolean,
+    onNavigate: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AppBottomBar(
+        currentRoute = currentRoute,
+        hidden = hidden,
+        navStyle = navStyle,
+        expanded = expandedState.value,
+        showLabels = showLabels,
+        onNavigate = onNavigate,
+        modifier = modifier,
+    )
 }
