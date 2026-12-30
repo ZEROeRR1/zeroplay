@@ -1,6 +1,5 @@
 package com.zeroplay.app.ui.components
 import com.zeroplay.app.i18n.tr
-import com.zeroplay.app.i18n.I18n
 
 import android.content.Context
 import androidx.compose.foundation.clickable
@@ -9,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -28,11 +28,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import com.zeroplay.app.ui.DISCORD_INVITE_URL
-import com.zeroplay.app.ui.REDDIT_COMMUNITY_URL
+import com.zeroplay.app.ui.GITHUB_REPO_URL
 import com.zeroplay.app.ui.TELEGRAM_CHANNEL_URL
-import com.zeroplay.app.ui.openCommunity
 import com.zeroplay.app.ui.openTelegram
+import com.zeroplay.app.ui.openUrl
 
 @Composable
 fun TelegramDialog(
@@ -61,8 +60,11 @@ fun TelegramDialog(
         text = {
             Column {
                 Text(
-                    tr("For any query, support, bug reports, title requests or feature " + "ideas — or just to keep up with new releases — join us: ") +
-                        I18n.t("Telegram for the fastest reply, Reddit and Discord too.")
+                    tr(
+                        "For any query, support, bug reports, title requests or feature " +
+                            "ideas — or just to keep up with new releases — join us on " +
+                            "Telegram or check GitHub."
+                    )
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -82,13 +84,16 @@ fun TelegramDialog(
                     if (dontShow) onDontShowAgain() else onDismiss()
                 }) { Text(tr("Join Telegram")) }
                 TextButton(onClick = {
-                    openCommunity(context, REDDIT_COMMUNITY_URL)
+                    openUrl(context, GITHUB_REPO_URL)
                     if (dontShow) onDontShowAgain() else onDismiss()
-                }) { Text(tr("Join Reddit")) }
-                TextButton(onClick = {
-                    openCommunity(context, DISCORD_INVITE_URL)
-                    if (dontShow) onDontShowAgain() else onDismiss()
-                }) { Text(tr("Join Discord")) }
+                }) {
+                    Icon(
+                        Icons.Filled.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp).padding(end = 4.dp),
+                    )
+                    Text(tr("GitHub"))
+                }
             }
         },
         dismissButton = {
