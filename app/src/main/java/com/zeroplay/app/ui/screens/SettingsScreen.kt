@@ -576,7 +576,7 @@ private fun searchSettings(rawQuery: String): List<SettingsSearchEntry> {
         val sub = subKey?.let { settingsFolderByKey(it) }
         out += SettingsSearchEntry(key, title, path, folder, sub, sectionId, keywords)
     }
-    section("sec-poster-cards", "Poster cards", "Customize", "customize", null, null, "poster cards shape portrait landscape size small default large bigger smaller card rows grid tv phone backdrop customize")
+    section("sec-poster-cards", "Poster cards", "Customize", "customize", null, null, "poster cards shape portrait landscape size small default large bigger smaller card rows grid tv phone backdrop customize animation scroll reveal hikari motion")
     section("sec-player-style", "Player UI style", "Customize", "customize", null, null, "player ui style buttons icons size bigger colour color shape round square circle position move opacity customize")
     section("sec-server-screen-style", "Server screen style", "Customize", "customize", null, "customize.server_screen", "server screen style page list loading streams chips extension hero banner look classic new design customize")
     section("sec-cs3-recommendations", "Recommendations source", "Customize", "customize", null, "customize.cs3_recommendations", "recommendations recommended related similar tmdb plugin provider extension cloudstream cs3 site own source detail page customize")
@@ -8305,6 +8305,9 @@ private fun AdBlockingCard(app: ZeroPlayApp) {
 /** Opens the full-screen Poster cards page (Customize folder): shape + size. */
 @Composable
 private fun PosterCardsCard(onOpen: () -> Unit) {
+    val context = LocalContext.current
+    com.zeroplay.app.ui.components.ScrollReveal.ensureLoaded(context)
+    val scrollRevealOn = com.zeroplay.app.ui.components.ScrollReveal.enabled
     Column(Modifier.padding(16.dp)) {
         Text(
             tr("Poster cards"),
@@ -8321,6 +8324,16 @@ private fun PosterCardsCard(onOpen: () -> Unit) {
         OutlinedButton(onClick = onOpen, shape = GlassShape) {
             Text(tr("Customize poster cards"))
         }
+        Spacer(Modifier.height(12.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+        SettingsToggle(
+            label = tr("Poster scroll animation"),
+            supporting = tr("Lightweight GPU fade & rise as posters appear while scrolling"),
+            checked = scrollRevealOn,
+            onCheckedChange = { on ->
+                com.zeroplay.app.ui.components.ScrollReveal.setEnabled(context, on)
+            },
+        )
     }
 }
 
