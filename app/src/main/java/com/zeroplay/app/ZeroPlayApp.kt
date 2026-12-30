@@ -1151,6 +1151,8 @@ class ZeroPlayApp : Application() {
             val loader = ImageLoader.Builder(this)
                 .okHttpClient(client)
                 .crossfade(false)
+                .allowRgb565(true)
+                .allowHardware(true)
                 .components {
                     add(coil.decode.SvgDecoder.Factory())
                     add(com.zeroplay.app.reader.coil.TachiyomiReaderDecoder.Factory())
