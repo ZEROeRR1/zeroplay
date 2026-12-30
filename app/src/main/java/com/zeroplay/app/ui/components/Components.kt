@@ -144,6 +144,36 @@ import com.zeroplay.app.tv.tvTextFieldKeys
  *  hiccup without hammering an image that is genuinely gone. */
 private const val POSTER_RETRIES = 4
 
+private val HERO_CAROUSEL_SCRIM = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = 0.45f),
+    0.30f to Color.Transparent,
+    0.55f to Color.Black.copy(alpha = 0.35f),
+    1f to Color.Black.copy(alpha = 0.92f),
+)
+
+private val HERO_SPOTLIGHT_SCRIM = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = 0.42f),
+    0.32f to Color.Transparent,
+    0.52f to Color.Black.copy(alpha = 0.30f),
+    1f to Color.Black.copy(alpha = 0.95f),
+)
+
+private val HERO_COMPACT_SCRIM = Brush.horizontalGradient(
+    0f to Color.Black.copy(alpha = 0.88f),
+    0.55f to Color.Black.copy(alpha = 0.45f),
+    1f to Color.Black.copy(alpha = 0.20f),
+)
+
+private val HERO_SHOWCASE_SCRIM = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = 0.30f),
+    1f to Color.Black.copy(alpha = 0.55f),
+)
+
+private val CONTINUE_WATCHING_SCRIM = Brush.verticalGradient(
+    0.5f to Color.Transparent,
+    1f to Color.Black.copy(alpha = 0.85f),
+)
+
 @Composable
 fun MediaRow(
     title: String,
@@ -162,8 +192,8 @@ fun MediaRow(
     /** TV Home only: called when the remote lands on a card, so the fixed hero
      *  can describe it. Null everywhere else. */
     onItemFocus: ((MediaItem) -> Unit)? = null,
+    style: PosterStyle = rememberPosterStyle(),
 ) {
-    val style = rememberPosterStyle()
     key(style.posterType) {
         if (TvMode.current()) {
             com.zeroplay.app.tv.TvCinemaRow(title = title, providerName = providerName, items = items, onOpen = onClick, onShowAll = if (showViewAll) onShowAll else null, vertical = !style.isCinema(true), keeperKey = keeperKey, onItemFocus = onItemFocus)
@@ -187,34 +217,30 @@ private fun MediaRowVertical(
     onQuickPlay: ((MediaItem) -> Unit)?,
     keeperKey: String,
 ) {
+    val cardWidth = TvUi.posterWidth()
+    val ns = keeperKey.ifBlank { "$title/$providerName" }
     Column(Modifier.padding(top = 20.dp)) {
         ShelfHeader(title, providerName, showViewAll, onShowAll)
         val uniqueItems = rememberVisibleItems(items)
         val rowKeys = remember(uniqueItems) { uniqueItems.map { it.uniqueId } }
-        // Instant vertical: warm portrait art with the row, symmetric to cinema.
-        LaunchedEffect(uniqueItems) {
-            runCatching {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    com.zeroplay.app.ui.Artwork.warmRow(uniqueItems)
-                }
-            }
-        }
-        val vLock = LocalVerticalScrollLock.current
         LazyRow(
             state = if (keeperKey.isBlank()) androidx.compose.foundation.lazy.rememberLazyListState()
             else keptListState(keeperKey, itemKeys = rowKeys),
-            userScrollEnabled = !vLock.horizontalLocked,
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(uniqueItems, key = { it.uniqueId }) { item ->
+            items(
+                uniqueItems,
+                key = { it.uniqueId },
+                contentType = { "poster-card" },
+            ) { item ->
                 PosterCard(
-                    item, style,
+                    item = item,
+                    style = style,
                     onClick = { onClick(item) },
                     onQuickPlay = onQuickPlay,
-                    // Same title in two rows would share one hero key and
-                    // blank one of them: scope the key to this row.
-                    heroNamespace = keeperKey.ifBlank { "$title/$providerName" },
+                    heroNamespace = ns,
+                    cardWidth = cardWidth,
                 )
             }
         }
@@ -284,13 +310,6 @@ private fun MediaRowCinema(
 ) {
     val uniqueItems = rememberVisibleItems(items)
     val rowKeys = remember(uniqueItems) { uniqueItems.map { it.uniqueId } }
-    LaunchedEffect(uniqueItems) {
-        runCatching {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.zeroplay.app.ui.Artwork.warmRow(uniqueItems)
-            }
-        }
-    }
     Column(Modifier.padding(top = 20.dp)) {
         ShelfHeader(title, providerName, showViewAll, onShowAll)
         // Settings -> Customize -> Poster cards: the landscape size (280dp at
@@ -300,15 +319,17 @@ private fun MediaRowCinema(
             (280f * com.zeroplay.app.ui.PosterSizing.landscapeFactor()).dp,
             (cinemaScreenWidth - 32).coerceAtLeast(120).dp,
         )
-        val vLock = LocalVerticalScrollLock.current
         LazyRow(
             state = if (keeperKey.isBlank()) androidx.compose.foundation.lazy.rememberLazyListState()
             else keptListState(keeperKey, itemKeys = rowKeys),
-            userScrollEnabled = !vLock.horizontalLocked,
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(uniqueItems, key = { it.uniqueId }) { item ->
+            items(
+                uniqueItems,
+                key = { it.uniqueId },
+                contentType = { "cinema-card" },
+            ) { item ->
                 com.zeroplay.app.tv.TvCinemaCard(
                     item = item,
                     onClick = { onClick(item) },
@@ -895,24 +916,19 @@ fun PosterCard(
      *  node may own a shared key). Blank keeps the bare item key (search and
      *  collection grids, whose items are unique per screen, still fly). */
     heroNamespace: String = "",
+    cardWidth: Dp = TvUi.posterWidth(),
 ) {
     val badge = rememberPosterScore(item, style)
-    // 120dp on a phone / the screen-based width on TV, times the size chosen in
-    // Settings -> Customize -> Poster cards (1f at "Default").
-    val cardWidth = TvUi.posterWidth()
     val quickMenu = rememberQuickMenuState()
     val latestClick by rememberUpdatedState(onClick)
     val latestPlay by rememberUpdatedState(onQuickPlay)
     val latestItem by rememberUpdatedState(item)
     var quickLibraryItem by remember { mutableStateOf<MediaItem?>(null) }
-    // Snapshot-flight key + image (see HeroFlight): armed on tap, flown by
-    // HeroFlightLayer. Same key shape the old shared element used.
-    val flightKey = if (heroNamespace.isBlank()) item.uniqueId else heroNamespace + ":" + item.uniqueId
-    val flightModel = Artwork.model(item)
+    val posterModel = Artwork.model(item)
     Column(
         Modifier
             .width(cardWidth)
-            .clickable(onClick = { onClick() })
+            .clickable(onClick = onClick)
             .scrollReveal(RevealAxis.Horizontal)
     ) {
         // Lookahead-crash guard: aspectRatio (sizing) and the shared-element
@@ -928,7 +944,7 @@ fun PosterCard(
         Box(
             Modifier
                 .fillMaxSize()
-                .flightSource(flightKey)
+                .flightSource(if (heroNamespace.isBlank()) item.uniqueId else heroNamespace + ":" + item.uniqueId)
                 .quickMenuGesture(quickMenu) { slot ->
                     when (slot) {
                         0 -> { latestClick() }
@@ -946,7 +962,7 @@ fun PosterCard(
                 }
         ) {
             PosterArt(
-                model = Artwork.model(item),
+                model = posterModel,
                 contentDescription = item.title,
                 style = style,
                 rating = item.rating,
@@ -1272,10 +1288,8 @@ private fun HeroImmersive(
     val heroHeight = (screenW * 1.1f * verticalFactor).coerceIn(180f, screenH * 0.75f).dp
     val bg = MaterialTheme.colorScheme.background
     Box(modifier.fillMaxWidth().height(heroHeight)) {
-        val vLock = LocalVerticalScrollLock.current
         HorizontalPager(
             state = pagerState,
-            userScrollEnabled = !vLock.horizontalLocked,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             val item = items[page]
@@ -1473,10 +1487,8 @@ private fun HeroImmersive2(
     val heroHeight = (screenH * 0.72f * verticalFactor).coerceIn(220f, screenH * 0.92f).dp
     val bg = MaterialTheme.colorScheme.background
     Box(modifier.fillMaxWidth().height(heroHeight)) {
-        val vLock = LocalVerticalScrollLock.current
         HorizontalPager(
             state = pagerState,
-            userScrollEnabled = !vLock.horizontalLocked,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             val item = items[page]
@@ -1707,10 +1719,8 @@ private fun HeroCarousel(
     }
     val frame = heroFrame(16f / 9f, horizontalInsets = 40f, scale = config.scale)
     Column(modifier.fillMaxWidth()) {
-        val vLock = LocalVerticalScrollLock.current
         HorizontalPager(
             state = pagerState,
-            userScrollEnabled = !vLock.horizontalLocked,
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 20.dp),
             pageSpacing = 12.dp,
@@ -1736,14 +1746,7 @@ private fun HeroCarousel(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.45f),
-                                0.30f to Color.Transparent,
-                                0.55f to Color.Black.copy(alpha = 0.35f),
-                                1f to Color.Black.copy(alpha = 0.92f),
-                            )
-                        )
+                        .background(HERO_CAROUSEL_SCRIM)
                 )
                 Column(
                     Modifier
@@ -1850,9 +1853,11 @@ private fun HeroCarousel(
  *  is the same one the poster grids use ([rememberPosterScore]), so a title's
  *  score is fetched once for the whole app and a banner does not open a second
  *  round of lookups. */
+private val HERO_RATING_STYLE = PosterStyle(showRatings = true)
+
 @Composable
 private fun rememberHeroScore(item: MediaItem): String? =
-    rememberPosterScore(item, PosterStyle(showRatings = true))
+    rememberPosterScore(item, HERO_RATING_STYLE)
 
 @Composable
 private fun HeroStaticCard(
@@ -2093,10 +2098,8 @@ private fun HeroSpotlight(
     HeroAutoAdvance(pagerState, items.size, 7000L)
     val frame = heroFrame(3f / 2f, scale = config.scale)
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        val vLock = LocalVerticalScrollLock.current
         HorizontalPager(
             state = pagerState,
-            userScrollEnabled = !vLock.horizontalLocked,
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
             val item = items[page]
@@ -2116,14 +2119,7 @@ private fun HeroSpotlight(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.42f),
-                                0.32f to Color.Transparent,
-                                0.52f to Color.Black.copy(alpha = 0.30f),
-                                1f to Color.Black.copy(alpha = 0.95f),
-                            )
-                        )
+                        .background(HERO_SPOTLIGHT_SCRIM)
                 )
                 Column(
                     Modifier
@@ -2208,10 +2204,8 @@ private fun HeroCompact(
     val pagerState = rememberPagerState { items.size }
     HeroAutoAdvance(pagerState, items.size, 5200L)
     Column(modifier.fillMaxWidth()) {
-        val vLock = LocalVerticalScrollLock.current
         HorizontalPager(
             state = pagerState,
-            userScrollEnabled = !vLock.horizontalLocked,
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
             val item = items[page]
@@ -2237,13 +2231,7 @@ private fun HeroCompact(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                0f to Color.Black.copy(alpha = 0.88f),
-                                0.55f to Color.Black.copy(alpha = 0.45f),
-                                1f to Color.Black.copy(alpha = 0.20f),
-                            )
-                        )
+                        .background(HERO_COMPACT_SCRIM)
                 )
                 Column(
                     Modifier
@@ -2336,18 +2324,18 @@ private fun HeroShowcase(
     config: HeroConfig = HeroConfig(),
 ) {
     val pagerState = rememberPagerState { items.size }
+    val posterStyle = rememberPosterStyle()
     HeroAutoAdvance(pagerState, items.size, 7000L)
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        val vLock = LocalVerticalScrollLock.current
         HorizontalPager(
             state = pagerState,
-            userScrollEnabled = !vLock.horizontalLocked,
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 16.dp),
             pageSpacing = 10.dp,
         ) { page ->
             val item = items[page]
             val heroScore = if (config.showRating) rememberHeroScore(item) else null
+            val enriched = if (config.showMeta || config.showOverview) rememberHeroEnriched(item) else null
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -2356,7 +2344,10 @@ private fun HeroShowcase(
                     .clickable { onClick(item) },
             ) {
                 Box {
-                    val backdrop = Artwork.backdropModel(item)
+                    val rawBackdrop = Artwork.backdropModel(item)
+                    val backdrop = remember(rawBackdrop) {
+                        PosterLoader.cellModel(rawBackdrop as? String, 720, 405) ?: rawBackdrop
+                    }
                     if (backdrop != null) {
                         HeroArtwork(
                             model = backdrop,
@@ -2364,24 +2355,16 @@ private fun HeroShowcase(
                             contentDescription = null,
                             modifier = Modifier.matchParentSize(),
                         )
-                        // Steady dim so the poster and the text read over any
-                        // art, bright or dark.
-                        Box(
-                            Modifier.matchParentSize().background(
-                                Brush.verticalGradient(
-                                    0f to Color.Black.copy(alpha = 0.30f),
-                                    1f to Color.Black.copy(alpha = 0.55f),
-                                )
-                            )
-                        )
+                        Box(Modifier.matchParentSize().background(HERO_SHOWCASE_SCRIM))
                     }
                 Row(Modifier.padding(12.dp)) {
                     PosterArt(
                         model = Artwork.model(item),
                         contentDescription = item.title,
-                        style = rememberPosterStyle(),
+                        style = posterStyle,
                         rating = item.rating,
                         imdb = heroScore,
+                        coilSize = 288 to 432,
                         modifier = Modifier
                             .width((96f * config.scale.coerceIn(0.5f, 1.5f)).dp)
                             .aspectRatio(2f / 3f),
@@ -2395,8 +2378,8 @@ private fun HeroShowcase(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        val metaLine = heroMetaLine(item)
-                        if (config.showMeta && metaLine.isNotBlank()) {
+                        val metaLine = if (config.showMeta) heroMetaLineBuilt(item, enriched) else ""
+                        if (metaLine.isNotBlank()) {
                             Text(
                                 metaLine,
                                 style = MaterialTheme.typography.labelSmall,
@@ -2406,9 +2389,10 @@ private fun HeroShowcase(
                                 modifier = Modifier.padding(top = 3.dp),
                             )
                         }
-                        if (config.showOverview && !heroOverview(item).isNullOrBlank()) {
+                        val ov = if (config.showOverview) item.overview?.takeIf { it.isNotBlank() } ?: enriched?.overview else null
+                        if (!ov.isNullOrBlank()) {
                             Text(
-                                heroOverview(item)!!.trim(),
+                                ov.trim(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 3,
@@ -2531,29 +2515,27 @@ fun ContinueWatchingRow(
         }
         return
     }
+    val posterStyle = rememberPosterStyle()
     Column(Modifier.padding(top = 16.dp)) {
         Text(
             tr("Continue Watching"),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
-            color = if (TvMode.current()) com.zeroplay.app.tv.TvDesktop.TextPrimary
-            else Color.Unspecified,
             modifier = Modifier.padding(horizontal = 16.dp)
         )
         Spacer(Modifier.height(8.dp))
-        val vLock = LocalVerticalScrollLock.current
         LazyRow(
-            userScrollEnabled = !vLock.horizontalLocked,
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(shown, key = { it.uniqueKey }) { h ->
+            items(shown, key = { it.uniqueKey }, contentType = { "continue-card" }) { h ->
                 ContinueWatchingCard(
                     h = h,
                     backdrop = backdropOf(h),
                     removable = onRemove != null,
                     onClick = { onClick(h) },
                     onRemove = { onRemove?.invoke(h) },
+                    style = posterStyle,
                 )
             }
         }
@@ -2568,8 +2550,8 @@ private fun ContinueWatchingCard(
     onClick: () -> Unit,
     onRemove: () -> Unit = {},
     onFocus: () -> Unit = {},
+    style: PosterStyle = rememberPosterStyle(),
 ) {
-    val style = rememberPosterStyle()
     val fraction = if (h.durationMs > 0L) {
         (h.positionMs.toFloat() / h.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
@@ -2605,8 +2587,12 @@ private fun ContinueWatchingCard(
                     ) else Modifier
                 )
         ) {
+            val cwRaw = PosterLoader.model(backdrop ?: h.posterUrl)
+            val cwModel = remember(cwRaw) {
+                PosterLoader.cellModel(cwRaw as? String, 640, 360) ?: cwRaw
+            }
             HeroArtwork(
-                model = PosterLoader.model(backdrop ?: h.posterUrl),
+                model = cwModel,
                 wide = !backdrop.isNullOrBlank(),
                 contentDescription = h.title,
                 modifier = Modifier.fillMaxSize(),
@@ -2614,12 +2600,7 @@ private fun ContinueWatchingCard(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.5f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.85f),
-                        )
-                    )
+                    .background(CONTINUE_WATCHING_SCRIM)
             )
             Column(
                 Modifier

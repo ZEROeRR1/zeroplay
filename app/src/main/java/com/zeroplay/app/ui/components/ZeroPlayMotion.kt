@@ -104,24 +104,12 @@ object ZeroPlayMotion {
         return this then PosterRevealElement(axis)
     }
 
-    // ---- Coil Native Image Crossfade ----
+    // ---- Coil Image Model (Zero-Alloc Fast Path for Scrolling Lists) ----
     fun imageModel(
         context: Context,
         model: Any?,
         durationMs: Int = IMAGE_CROSSFADE_MS,
-    ): Any? {
-        if (model == null) return null
-        val reduced = isReducedMotion(context)
-        if (!reduced && durationMs == IMAGE_CROSSFADE_MS) return model
-        val ms = if (reduced) 0 else durationMs
-        return when (model) {
-            is coil.request.ImageRequest -> model.newBuilder().crossfade(ms).build()
-            else -> coil.request.ImageRequest.Builder(context)
-                .data(model)
-                .crossfade(ms)
-                .build()
-        }
-    }
+    ): Any? = model
 
     // ---- Navigation Transitions (AppNav NavHost) ----
     object Nav {
