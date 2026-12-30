@@ -215,10 +215,10 @@ import com.zeroplay.app.ui.navigation.LocalTaskbarInset
 import com.zeroplay.app.ui.navigation.NavStyles
 import com.zeroplay.app.ui.navigation.Routes
 import com.zeroplay.app.ui.edgeLight
-import com.zeroplay.app.ui.DISCORD_INVITE_URL
-import com.zeroplay.app.ui.REDDIT_COMMUNITY_URL
-import com.zeroplay.app.ui.openCommunity
+import com.zeroplay.app.ui.GITHUB_REPO_URL
+import com.zeroplay.app.ui.TELEGRAM_CHANNEL_URL
 import com.zeroplay.app.ui.openTelegram
+import com.zeroplay.app.ui.openUrl
 import java.io.File
 import com.zeroplay.app.ui.theme.ZeroPlayAccent
 import com.zeroplay.app.ui.theme.ZeroPlayThemeMode
@@ -1252,7 +1252,7 @@ fun SettingsScreen(nav: NavHostController) {
                                         context.startActivity(
                                             Intent(
                                                 Intent.ACTION_VIEW,
-                                                Uri.parse("https://github.com/ZEROeRR1/zeroplay")
+                                                Uri.parse(GITHUB_REPO_URL)
                                             )
                                         )
                                     }
@@ -1280,7 +1280,7 @@ fun SettingsScreen(nav: NavHostController) {
                                             context.startActivity(
                                                 Intent(
                                                     Intent.ACTION_VIEW,
-                                                    Uri.parse("https://t.me/ZeroPlaybyZeroErr")
+                                                    Uri.parse(TELEGRAM_CHANNEL_URL)
                                                 )
                                             )
                                         }
@@ -1559,7 +1559,7 @@ fun SettingsScreen(nav: NavHostController) {
                                 context.startActivity(
                                     Intent(
                                         Intent.ACTION_VIEW,
-                                        Uri.parse("https://t.me/ZeroPlaybyZeroErr")
+                                        Uri.parse(TELEGRAM_CHANNEL_URL)
                                     )
                                 )
                             }
@@ -2141,23 +2141,9 @@ private fun AboutCard() {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            tr("A universal streaming app built from scratch. Maintained by ZEROeRR1, based on the original Hikari by codegeasse1."),
+            tr("A universal streaming app built from scratch. Maintained by ZEROeRR1."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            tr("Original project: github.com/codegeasse1/hikari"),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clickable {
-                context.startActivity(
-                    Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse("https://github.com/codegeasse1/hikari")
-                    )
-                )
-            }
         )
     }
 }
