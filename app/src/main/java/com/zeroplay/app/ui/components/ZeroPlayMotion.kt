@@ -26,9 +26,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
@@ -44,20 +48,25 @@ import kotlinx.coroutines.launch
 /**
  * Single centralized motion system for ZeroPlay.
  *
- * Recreates the default Hikari poster reveal from scratch using a lightweight
- * Compose Modifier.Node (LayoutModifierNode + placeWithLayer) with zero
- * Modifier.composed sub-compositions, zero Animatable allocations, and zero
- * onGloballyPositioned/boundsInWindow tracking. When toggled OFF in Settings,
- * returns Modifier unchanged (0 overhead).
+ * Recreates the default Hikari poster reveal using a lightweight Compose
+ * Modifier.Node (LayoutModifierNode + LayoutAwareModifierNode + placeWithLayer).
+ * Waits until the card actually enters the visible viewport (avoiding Compose
+ * prefetch firing the animation off-screen), then runs a crisp 300ms EaseOutCubic
+ * fade + scale + directional rise purely on the GPU RenderNode.
+ *
+ * When toggled OFF in Settings (default for new installs), returns `this`
+ * immediately with zero modifier nodes or layer overhead.
  */
 object ZeroPlayMotion {
 
     // ---- Shared Easing & Timing Tokens ----
     val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+    /** Evenly paced ease-out so frames 1..15 at 60Hz stay clearly visible. */
+    val PosterRevealEasing: Easing = CubicBezierEasing(0.33f, 1.0f, 0.68f, 1.0f)
     val StandardEasing: Easing = FastOutSlowInEasing
 
-    /** 12 frames at 60Hz — crisp Hikari rise without lingering. */
-    const val POSTER_REVEAL_MS = 200
+    /** 18 frames at 60Hz — crisp, unmistakable Hikari rise. */
+    const val POSTER_REVEAL_MS = 300
     const val IMAGE_CROSSFADE_MS = 160
     const val NAV_DURATION_MS = 240
     const val DIALOG_DURATION_MS = 170
@@ -84,10 +93,12 @@ object ZeroPlayMotion {
     }
 
     // ---- Hikari-Style Poster Reveal (zero-allocation Modifier.Node, GPU layer only) ----
+    // Controlled explicitly by the in-app "Poster scroll animation" toggle (and off on TV),
+    // so flipping the toggle ON always plays even if Android animator scale was lowered.
     fun Modifier.posterReveal(axis: RevealAxis): Modifier {
         val ctx = runCatching { ZeroPlayApp.instance }.getOrNull() ?: return this
         ScrollReveal.ensureLoaded(ctx)
-        if (!ScrollReveal.enabled || isReducedMotion(ctx) || TvMode.isTv) {
+        if (!ScrollReveal.enabled || TvMode.isTv) {
             return this
         }
         return this then PosterRevealElement(axis)
@@ -174,16 +185,82 @@ private data class PosterRevealElement(
 
 private class PosterRevealNode(
     var axis: RevealAxis,
-) : Modifier.Node(), LayoutModifierNode {
+) : Modifier.Node(), LayoutModifierNode, LayoutAwareModifierNode {
 
     private var progress by mutableFloatStateOf(0f)
     private var animJob: Job? = null
+    private var latestCoords: LayoutCoordinates? = null
+    private var settled = false
 
     override fun onAttach() {
+        resetState()
+    }
+
+    override fun onPlaced(coordinates: LayoutCoordinates) {
+        latestCoords = coordinates
+        if (!isAttached || settled) return
+        if (animJob == null && isInViewport(coordinates)) {
+            startReveal(waitForViewport = false)
+        } else if (animJob == null) {
+            startReveal(waitForViewport = true)
+        }
+    }
+
+    override fun onReset() {
+        resetState()
+    }
+
+    override fun onDetach() {
         animJob?.cancel()
+        animJob = null
+        latestCoords = null
+        settled = false
+    }
+
+    private fun resetState() {
+        animJob?.cancel()
+        animJob = null
+        latestCoords = null
+        settled = false
         progress = 0f
+    }
+
+    private fun isInViewport(coords: LayoutCoordinates): Boolean {
+        if (!coords.isAttached) return false
+        val root = coords.findRootCoordinates()
+        val rootW = root.size.width.toFloat()
+        val rootH = root.size.height.toFloat()
+        if (rootW <= 0f || rootH <= 0f) return false
+        val pos = coords.positionInRoot()
+        val w = coords.size.width.toFloat()
+        val h = coords.size.height.toFloat()
+        if (w <= 0f || h <= 0f) return false
+        return pos.x + w > 0f && pos.x < rootW && pos.y + h > 0f && pos.y < rootH
+    }
+
+    private fun startReveal(waitForViewport: Boolean) {
+        animJob?.cancel()
         animJob = coroutineScope.launch {
             try {
+                if (waitForViewport) {
+                    var waitedFrames = 0
+                    val maxWaitFrames = 60 // ~1s at 60Hz max wait for prefetched items
+                    var visible = false
+                    while (waitedFrames < maxWaitFrames) {
+                        visible = withFrameNanos {
+                            val c = latestCoords
+                            c != null && isInViewport(c)
+                        }
+                        if (visible) break
+                        waitedFrames++
+                    }
+                    if (!visible) {
+                        // Never leave an off-screen card dim or keep Choreographer spinning.
+                        progress = 1f
+                        settled = true
+                        return@launch
+                    }
+                }
                 val durationNanos = ZeroPlayMotion.POSTER_REVEAL_MS * 1_000_000L
                 var startNanos = -1L
                 while (true) {
@@ -196,25 +273,22 @@ private class PosterRevealNode(
                         } else {
                             val fraction = (elapsed.toFloat() / durationNanos.toFloat())
                                 .coerceIn(0f, 1f)
-                            progress = ZeroPlayMotion.EmphasizedDecelerate.transform(fraction)
+                            progress = ZeroPlayMotion.PosterRevealEasing.transform(fraction)
                             false
                         }
                     }
                     if (done) break
                 }
+                settled = true
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 progress = 1f
+                settled = true
             } finally {
                 animJob = null
             }
         }
-    }
-
-    override fun onDetach() {
-        animJob?.cancel()
-        animJob = null
     }
 
     override fun MeasureScope.measure(
@@ -222,13 +296,13 @@ private class PosterRevealNode(
         constraints: Constraints,
     ): MeasureResult {
         val placeable = measurable.measure(constraints)
-        val shiftPx = 12.dp.toPx()
+        val shiftPx = 26.dp.toPx()
         return layout(placeable.width, placeable.height) {
             placeable.placeWithLayer(0, 0) {
                 val p = progress
                 if (p < 1f) {
-                    alpha = 0.22f + 0.78f * p
-                    val s = 0.94f + 0.06f * p
+                    alpha = 0.12f + 0.88f * p
+                    val s = 0.88f + 0.12f * p
                     scaleX = s
                     scaleY = s
                     val offset = (1f - p) * shiftPx

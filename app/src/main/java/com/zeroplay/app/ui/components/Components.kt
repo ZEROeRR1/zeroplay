@@ -407,23 +407,26 @@ fun PosterImage(
  *  rows rise in from the trailing edge, vertical lists/grids rise upward. */
 enum class RevealAxis { Horizontal, Vertical }
 
-/** Master switch for the scroll-linked reveal (see [scrollReveal]): on by
- *  default and persisted. No settings UI yet — this object is the seam a
- *  future toggle wires into; flipping [enabled] recomposes the cards. */
+/** Master switch for the Hikari poster scroll animation (see [scrollReveal]):
+ *  OFF by default for new installs and persisted; toggled from
+ *  Settings -> Customize -> Poster cards. Flipping [enabled] recomposes cards live. */
 object ScrollReveal {
     private const val PREFS = "zeroplay_ui"
     @Volatile
     private var loaded = false
-    var enabled by mutableStateOf(true)
+    var enabled by mutableStateOf(false)
         private set
 
     fun ensureLoaded(ctx: android.content.Context) {
         if (loaded) return
-        loaded = true
-        enabled = runCatching {
-            ctx.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
-                .getBoolean("scroll_reveal", true)
-        }.getOrDefault(true)
+        synchronized(this) {
+            if (loaded) return
+            loaded = true
+            enabled = runCatching {
+                ctx.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+                    .getBoolean("scroll_reveal", false)
+            }.getOrDefault(false)
+        }
     }
 
     fun setEnabled(ctx: android.content.Context, value: Boolean) {
