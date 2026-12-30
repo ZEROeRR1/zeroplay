@@ -10,13 +10,10 @@ import com.zeroplay.app.web.WebViewActivity
 
 /** ZeroPlay's Telegram group — help, bug reports, title requests and release
  *  news. Single source of truth for every place that links to it. */
-const val TELEGRAM_CHANNEL_URL = "https://t.me/HikariForksbyZeroErr"
+const val TELEGRAM_CHANNEL_URL = "https://t.me/ZeroPlaybyZeroErr"
 
-/** ZeroPlay's subreddit — help, discussion and release news. */
-const val REDDIT_COMMUNITY_URL = "https://www.reddit.com/r/HikariApp"
-
-/** ZeroPlay's Discord server — help, discussion and release news. */
-const val DISCORD_INVITE_URL = "https://discord.gg/h8cDgZGY9p"
+/** ZeroPlay's GitHub repository — source code, issues and releases. */
+const val GITHUB_REPO_URL = "https://github.com/ZEROeRR1/zeroplay"
 
 fun openYouTubeVideo(context: Context, videoId: String, title: String? = null): Boolean {
     val id = videoId.trim()
@@ -73,8 +70,6 @@ private fun telegramHandle(url: String): String? {
     }
     return handle.trim().ifBlank { null }
 }
-
-fun openCommunity(context: Context, url: String): Boolean = openUrl(context, url)
 
 fun openUrl(context: Context, url: String): Boolean {
     if (url.isBlank()) return false
