@@ -348,17 +348,8 @@ private fun heroFrame(aspect: Float, horizontalInsets: Float = 0f, scale: Float 
 fun coilCrossfadeModel(
     context: android.content.Context,
     model: Any?,
-    durationMs: Int = 180,
-): Any? {
-    if (model == null) return null
-    return when (model) {
-        is coil.request.ImageRequest -> model.newBuilder().crossfade(durationMs).build()
-        else -> coil.request.ImageRequest.Builder(context)
-            .data(model)
-            .crossfade(durationMs)
-            .build()
-    }
-}
+    durationMs: Int = ZeroPlayMotion.IMAGE_CROSSFADE_MS,
+): Any? = ZeroPlayMotion.imageModel(context, model, durationMs)
 
 @Composable
 fun PosterImage(
@@ -442,9 +433,9 @@ object ScrollReveal {
     }
 }
 
-/** No-op: replaced per-card Compose scroll animations with native Coil image crossfade
- *  for locked 60fps scrolling. */
-fun Modifier.scrollReveal(axis: RevealAxis): Modifier = this
+/** Centralized GPU-only poster reveal (see [ZeroPlayMotion.posterReveal]). */
+fun Modifier.scrollReveal(axis: RevealAxis): Modifier =
+    with(ZeroPlayMotion) { posterReveal(axis) }
 
 /** Scroll-driven grid reveal (see [scrollReveal]): cells dim/shrink while
  *  outside the viewport and brighten/grow into place as they scroll in —
@@ -915,7 +906,7 @@ fun PosterCard(
     Column(
         Modifier
             .width(cardWidth)
-            .clickable(onClick = { HeroFlight.arm(flightKey, flightModel); onClick() })
+            .clickable(onClick = { onClick() })
             .scrollReveal(RevealAxis.Horizontal)
     ) {
         // Lookahead-crash guard: aspectRatio (sizing) and the shared-element
@@ -934,7 +925,7 @@ fun PosterCard(
                 .flightSource(flightKey)
                 .quickMenuGesture(quickMenu) { slot ->
                     when (slot) {
-                        0 -> { HeroFlight.arm(flightKey, flightModel); latestClick() }
+                        0 -> { latestClick() }
                         1 -> {
                             val play = latestPlay
                             if (play != null) play(item) else latestClick()
@@ -2793,10 +2784,8 @@ fun GlassDialog(
     val cardMaxWdp = (frameWdp - 2f * edgeXdp).coerceIn(240f, 720f)
     val cardMaxHdp = (frameHdp - 2f * edgeYdp).coerceAtLeast(200f)
 
-    // A short fade + scale so the panel appears rather than blinks.
-    val appear = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { appear.animateTo(1f, tween(durationMillis = 170)) }
-    val a = appear.value
+    // Centralized dialog fade + scale (see [ZeroPlayMotion.rememberDialogAppear]).
+    val a = ZeroPlayMotion.rememberDialogAppear()
 
     LaunchedEffect(tv, initialFocus) {
         val target = initialFocus ?: return@LaunchedEffect
