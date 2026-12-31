@@ -1112,7 +1112,7 @@ class AppStore(private val ctx: Context) {
     const val DEFAULT_LOADING_LOGO_SIZE = 100
 
         /** The player's default shell. TV Player is the new default for both layouts. */
-        const val DEFAULT_PLAYER_SKIN = com.zeroplay.app.player.PlayerSkins.WEBUI
+        const val DEFAULT_PLAYER_SKIN = com.zeroplay.app.player.PlayerSkins.ZERO_PLAYER
 
         /** The look of the "finding your server" card ([LoadingStyles]). Poster
          *  card: the title's own poster on a glass card, so the first thing a
