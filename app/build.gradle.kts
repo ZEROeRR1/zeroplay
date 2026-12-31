@@ -14,8 +14,8 @@ android {
         applicationId = "com.zeroplay.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 20110
-        versionName = "2.1.1"
+        versionCode = 20200
+        versionName = "2.2.0"
 
         val gitSha = System.getenv("GIT_SHA") ?: "unknown"
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
