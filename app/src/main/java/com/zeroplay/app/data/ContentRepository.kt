@@ -160,7 +160,7 @@ class ContentRepository(private val manager: ProviderManager) {
 
         val crossCfSkip = ConcurrentHashMap<String, Long>()
 
-        const val CROSS_CF_SKIP_TTL_MS = 10 * 60 * 1000L
+        const val CROSS_CF_SKIP_TTL_MS = 3 * 60 * 1000L
 
         /** True while [providerId] should be left out of the pass entirely. */
         fun isCfSkipped(providerId: String): Boolean {
@@ -195,18 +195,18 @@ class ContentRepository(private val manager: ProviderManager) {
          *  [InFlight.hangAfterMs]). */
         const val SEARCH_HANG_AFTER_MS = 25_000L
 
-        const val HUNG_TTL_MS = 120_000L
+        const val HUNG_TTL_MS = 45_000L
 
         val deadSessionUntil = ConcurrentHashMap<String, Long>()
 
         /** How long a twice-silent provider sits out (see [deadSessionUntil]). */
-        const val DEAD_SESSION_TTL_MS = 30 * 60 * 1000L
+        const val DEAD_SESSION_TTL_MS = 3 * 60 * 1000L
 
         /** Consecutive full-budget silences per provider (see [deadSessionUntil]). */
         val noAnswerStrikes = ConcurrentHashMap<String, Int>()
 
         /** Two consecutive silences retire a provider for the session. */
-        const val DEAD_SESSION_STRIKES = 2
+        const val DEAD_SESSION_STRIKES = 3
 
         /** Records a full-budget silence from [providerId] (see [deadSessionUntil]). */
         fun noteNoAnswer(providerId: String) {
@@ -2833,25 +2833,14 @@ class ContentRepository(private val manager: ProviderManager) {
                     }
                     val outstanding = searchQueue.size + searchJobs.size + extractJobs.size
                     if (outstanding > 0 && now - lastProgressAt >= CROSS_EXT_STALL_MS) {
-                        if (SearchScope.serverPageOpen) {
-                            com.zeroplay.app.data.Logs.log(
-                                "Search",
-                                "pass over \"${item.title}\": nothing has answered in " +
-                                    "${CROSS_EXT_STALL_MS / 1000}s with $outstanding repo(s) " +
-                                    "still outstanding — server page is open, keep waiting",
-                            )
-                            lastProgressAt = now
-                        } else {
-                            passStalled = true
-                            com.zeroplay.app.data.Logs.log(
-                                "Search",
-                                "pass over \"${item.title}\": nothing has answered in " +
-                                    "${CROSS_EXT_STALL_MS / 1000}s with $outstanding repo(s) " +
-                                    "still outstanding — abandoning the wedged work and " +
-                                    "re-asking them in the background",
-                            )
-                            break
-                        }
+                        passStalled = true
+                        com.zeroplay.app.data.Logs.log(
+                            "Search",
+                            "pass over \"${item.title}\": nothing has answered in " +
+                                "${CROSS_EXT_STALL_MS / 1000}s with $outstanding repo(s) " +
+                                "still outstanding — finishing pass and handing off to background sweep",
+                        )
+                        break
                     }
                     val allDone = jobs.all { it.isCompleted } && searchQueue.isEmpty() &&
                         searchJobs.isEmpty() && extractJobs.all { it.isCompleted }
@@ -2863,9 +2852,7 @@ class ContentRepository(private val manager: ProviderManager) {
                     // Server page open: no ceiling — wait until everything answers.
                     // Absolute 5-min cap only guards a truly wedged provider; the
                     // unfinished hand-off below keeps painting via the sweep.
-                    if (SearchScope.serverPageOpen) {
-                        if (now > started + 300_000L) break
-                    } else if (overCeiling && !(nuvioStillRunning && now <= deadline + NUVIO_TAIL_MS)) {
+                    if (overCeiling && !(nuvioStillRunning && now <= deadline + NUVIO_TAIL_MS)) {
                         break
                     }
                     kotlinx.coroutines.delay(80)
