@@ -1319,18 +1319,10 @@ class PlayerActivity : ComponentActivity() {
      *  is stripped so only the video shows in the small window. */
     private var inPip = false
 
-    /** Testing Player UI skin: the overlay view plus the per-tick target maps
-     *  (option key → live track group/index or server index) rebuilt with
-     *  every state poll, and the last good state for a failed poll. */
-    private var testingOverlay: ComposeView? = null
-    private var webUiOverlay: ComposeView? = null
-    private var testingActionsCached: TActions? = null
-    private val testingQualityTargets = HashMap<Int, Pair<Tracks.Group, Int>>()
-    private val testingAudioTargets = HashMap<Int, Pair<Tracks.Group, Int>>()
-    private val testingSubTargets = HashMap<Int, Pair<Tracks.Group, Int>>()
-    private val testingAudioVariantTargets = HashMap<Int, Int>()
-    private val testingEnhanceKeys = ArrayList<String>()
-    private var lastTestingState: TState? = null
+    /** Zero Player Compose overlay view and cached state/actions. */
+    private var zeroPlayerOverlay: ComposeView? = null
+    private var zeroPlayerActionsCached: ZeroPlayerActions? = null
+    private var lastZeroPlayerState: ZeroPlayerState? = null
 
     /** Armed while a PiP window is up. Dismissing the window stops here WITHOUT
      *  finishing on some devices: the video is gone but both players keep going
@@ -1859,7 +1851,7 @@ class PlayerActivity : ComponentActivity() {
      *  single-tap confirmation ~300ms later, or the fresh overlay eating the
      *  same gesture's UP) immediately hide them again — that is the reported
      *  show-then-blink. Hides within 600ms of a show are ignored. */
-    private var testingLastShownMs = 0L
+    private var zeroOverlayLastShownMs = 0L
 
     /** YouTube/mpv-style gestures: single tap toggles the controls, double tap
      *  on the left/right half seeks −/+10s (with a visual feedback flash), and
@@ -2097,10 +2089,10 @@ class PlayerActivity : ComponentActivity() {
         playerView?.setControllerVisibilityListener(object : PlayerView.ControllerVisibilityListener {
             override fun onVisibilityChanged(visibility: Int) {
                 controllerVisible = visibility == View.VISIBLE
-                if (controllerVisible && (isTestingSkin() || isWebUiSkin())) {
-                    testingLastShownMs = android.os.SystemClock.uptimeMillis()
+                if (controllerVisible && isZeroPlayerSkin()) {
+                    zeroOverlayLastShownMs = android.os.SystemClock.uptimeMillis()
                 }
-                syncTestingOverlay()
+                syncZeroPlayerOverlay()
                 // The pill row is a HorizontalScrollView. A focused pill (the
                 // media3 control view asks for focus, and a scroll view reveals
                 // a focused descendant) could pull the row to one end and leave
@@ -2135,7 +2127,7 @@ class PlayerActivity : ComponentActivity() {
             }
         })
         installPlayerFocusRings()
-        setupTestingOverlay()
+        setupZeroPlayerOverlay()
         speedChip = findViewById(R.id.speed_btn)
         favBtn = findViewById(R.id.fav_btn)
         playHint = findViewById(R.id.play_hint)
@@ -3689,7 +3681,7 @@ class PlayerActivity : ComponentActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPip = isInPictureInPictureMode
-        syncTestingOverlay()
+        syncZeroPlayerOverlay()
         // Arm the dismiss guard (see [pipExitSilenceArmed]); the exit branch
         // below leaves it armed until onResume clears it.
         if (isInPictureInPictureMode) {
@@ -3934,7 +3926,7 @@ class PlayerActivity : ComponentActivity() {
         // staying on the picture for the whole film.
         flashUnlockIcon()
         hideSystemUi()
-        syncTestingOverlay()
+        syncZeroPlayerOverlay()
     }
 
     private fun unlockControls() {
@@ -3944,7 +3936,7 @@ class PlayerActivity : ComponentActivity() {
         pv.useController = true
         unlockBtn?.visibility = View.GONE
         pv.showController()
-        syncTestingOverlay()
+        syncZeroPlayerOverlay()
     }
 
     /** How long the unlock icon stays up before it fades out, in ms. */
@@ -4464,11 +4456,11 @@ class PlayerActivity : ComponentActivity() {
     private fun toggleController() {
         if (holdingFast || controlsLocked) return
         val pv = playerView ?: return
-        // Testing blink guard: a show's own gesture tail must not hide it.
-        if ((isTestingSkin() || isWebUiSkin()) && !inPip && controllerVisible &&
-            android.os.SystemClock.uptimeMillis() - testingLastShownMs < 600
+        // Blink guard: a show's own gesture tail must not hide it.
+        if (isZeroPlayerSkin() && !inPip && controllerVisible &&
+            android.os.SystemClock.uptimeMillis() - zeroOverlayLastShownMs < 600
         ) {
-            pokeTesting()
+            pokeZeroPlayerOverlay()
             return
         }
         if (controllerVisible) pv.hideController() else pv.showController()
@@ -5076,7 +5068,7 @@ class PlayerActivity : ComponentActivity() {
 
         applyAccentPalette()
         applyControlLabels()
-        syncTestingOverlay()
+        syncZeroPlayerOverlay()
     }
 
     /** A single-colour vertical fade used by the Minimal skin's bars. */
@@ -11992,8 +11984,8 @@ class PlayerActivity : ComponentActivity() {
                 )
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = if (isTestingSkin()) 12f * density else 999f
-                    setColor(if (isTestingSkin()) 0xFF232328.toInt() else 0x14FFFFFF.toInt())
+                    cornerRadius = 999f
+                    setColor(0x14FFFFFF.toInt())
                 }
                 addView(rowLabel(label), LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -13147,14 +13139,7 @@ class PlayerActivity : ComponentActivity() {
             v.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 999f
-                val testing = isTestingSkin()
-                if (testing && active) {
-                    setColor(0xFF5A3D1E.toInt())
-                    setStroke((1 * density).toInt().coerceAtLeast(1), 0xFFE8A33D.toInt())
-                } else if (testing) {
-                    setColor(0xFF232328.toInt())
-                    setStroke((1 * density).toInt().coerceAtLeast(1), 0x22FFFFFF)
-                } else if (active) {
+                if (active) {
                     setColor(withAlpha(accentMidColor, 0.22f))
                     setStroke((1 * density).toInt().coerceAtLeast(1), withAlpha(accentMidColor, 0.85f))
                 } else {
@@ -16229,41 +16214,32 @@ class PlayerActivity : ComponentActivity() {
         } catch (_: Throwable) {}
     }
 
-    // ---- Testing Player UI skin -------------------------------------------
-    //
-    // The Testing skin paints its own Compose chrome (see TestingPlayerUi.kt):
-    // every classic bar, pill row, progress block and centre button goes GONE
-    // while it is on, and comes back when it is off. media3 still owns the
-    // controller's visibility (the 3s timeout, the tap toggle, lock, PiP), so
-    // the overlay simply follows [controllerVisible] and every overlay action
-    // pokes the controller to restart its hide countdown.
+    // ---- Zero Player UI overlay ---------------------------------------------
 
-    private fun isTestingSkin(): Boolean = false
-    private fun isWebUiSkin(): Boolean = PlayerSkins.normalize(skin) == PlayerSkins.ZERO_PLAYER
+    private fun isZeroPlayerSkin(): Boolean =
+        PlayerSkins.normalize(skin) == PlayerSkins.ZERO_PLAYER
 
     private fun setClassicChromeVisible(v: Boolean) {
         val vis = if (v) View.VISIBLE else View.GONE
         findViewById<View>(R.id.player_top_bar)?.visibility = vis
         exoView("exo_bottom_bar")?.visibility = vis
-        findViewById<View>(R.id.player_pill_scroll)?.visibility = vis
         exoView("exo_center_controls")?.visibility = vis
+        exoView("exo_basic_controls")?.visibility = vis
+        exoView("exo_extra_controls")?.visibility = vis
         exoView("exo_minimal_controls")?.visibility = vis
         exoView("exo_controls_background")?.visibility = vis
         findViewById<View>(R.id.play_hint)?.visibility = vis
     }
 
-    private fun syncTestingOverlay() {
-        val testing = isTestingSkin() && !inPip
-        val webUi = isWebUiSkin() && !inPip
-        setClassicChromeVisible(!testing && !webUi)
-        playerView?.controllerShowTimeoutMs = if (testing || webUi) 5000 else 3000
-        testingOverlay?.visibility =
-            if (testing && controllerVisible && !controlsLocked) View.VISIBLE else View.GONE
-        webUiOverlay?.visibility =
-            if (webUi && controllerVisible && !controlsLocked) View.VISIBLE else View.GONE
+    private fun syncZeroPlayerOverlay() {
+        val active = isZeroPlayerSkin() && !inPip
+        setClassicChromeVisible(!active)
+        playerView?.controllerShowTimeoutMs = if (active) 5000 else 3000
+        zeroPlayerOverlay?.visibility =
+            if (active && controllerVisible && !controlsLocked) View.VISIBLE else View.GONE
     }
 
-    private fun setupTestingOverlay() {
+    private fun setupZeroPlayerOverlay() {
         val content = findViewById<ViewGroup>(android.R.id.content) ?: return
         val root = (content.getChildAt(0) as? ViewGroup) ?: content
         val cover = (0 until root.childCount).firstOrNull { root.getChildAt(it)?.id == R.id.loading_banner }
@@ -16273,26 +16249,9 @@ class PlayerActivity : ComponentActivity() {
         cv.visibility = View.GONE
         cv.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                TestingPlayerOverlay(::testingState, testingActions())
-            }
-        }
-        root.addView(
-            cv,
-            insertIdx,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            ),
-        )
-        testingOverlay = cv
-
-        val webCv = ComposeView(this)
-        webCv.visibility = View.GONE
-        webCv.setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
                 ZeroPlayerOverlayUi(
-                    stateProvider = ::testingState,
-                    actions = testingActions(),
+                    stateProvider = ::zeroPlayerState,
+                    actions = zeroPlayerActions(),
                     onOpenServers = { showSourcesDialog() },
                     onOpenEpisodes = { showEpisodesDialog() },
                     onOpenQuality = { showQualityDialog() },
@@ -16306,854 +16265,152 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         root.addView(
-            webCv,
+            cv,
             insertIdx,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
             ),
         )
-        webUiOverlay = webCv
-        syncTestingOverlay()
+        zeroPlayerOverlay = cv
+        syncZeroPlayerOverlay()
     }
 
-    /** Keeps the Testing overlay up while it is being used: showing the
-     *  controller restarts its hide countdown (5s on Testing, 3s classic). */
-    private fun pokeTesting() {
-        if ((isTestingSkin() || isWebUiSkin()) && !inPip) {
+    private fun pokeZeroPlayerOverlay() {
+        if (isZeroPlayerSkin() && !inPip) {
             playerView?.controllerShowTimeoutMs = 5000
             playerView?.showController()
         }
     }
 
-    private fun testingState(): TState {
-        lastTestingState?.let { fb ->
+    private fun zeroPlayerState(): ZeroPlayerState {
+        lastZeroPlayerState?.let { fb ->
             return try {
-                buildTestingState().also { lastTestingState = it }
+                buildZeroPlayerState().also { lastZeroPlayerState = it }
             } catch (_: Throwable) { fb }
         }
         return try {
-            buildTestingState().also { lastTestingState = it }
+            buildZeroPlayerState().also { lastZeroPlayerState = it }
         } catch (_: Throwable) {
-            TState(
+            ZeroPlayerState(
                 title = "",
                 serverLine = "",
-                badge = null,
+                playing = false,
+                hasServers = false,
+                qualities = emptyList(),
+                audioCurrentLabel = null,
+                subTracks = emptyList(),
+                captionsOn = false,
+                subOffSelected = true,
                 posMs = 0L,
                 durMs = 0L,
-                endsAt = "--:--",
-                playing = false,
-                locked = true,
-                captionsOn = false,
-                servers = emptyList(),
-                qualities = emptyList(),
-                audioCurrent = null,
-                audioTracks = emptyList(),
-                audioOthers = emptyList(),
-                soundRows = emptyList(),
-                subOff = TOption(label = "Off", sub = null, badge = null, selected = true, key = 0),
-                subAuto = TOption(label = "Auto", sub = null, badge = null, selected = false, key = 1),
-                subTracks = emptyList(),
-                subStyle = TSubStyle(sizePct = 100, colorArgb = 0xFFFFFFFF.toInt(), bold = false),
-                subGenActive = false,
-                hasUserSubs = false,
-                autoSitesOn = false,
-                subPosPct = 14,
-                captionSummary = "",
-                subBgArgb = 0,
-                subEdge = 1,
-                subItalic = false,
-                speeds = emptyList(),
-                aspects = emptyList(),
-                zoomPct = 100,
-                enhance = emptyList(),
-                statsOn = false,
             )
         }
     }
 
-    /** Mirrors the classic sheets' rows (quality, audio, subtitles, enhance)
-     *  so the Testing panel shows the same options, and rebuilds the
-     *  key → target maps the actions select from. */
-    private fun buildTestingState(): TState {
+    private fun buildZeroPlayerState(): ZeroPlayerState {
         val p = player
-        val pos = p?.currentPosition ?: 0L
-        val dur = p?.duration?.takeIf { it > 0L } ?: 0L
-        val speed = SPEEDS.getOrNull(speedIndex) ?: 1f
-        val endsAt = if (dur > 0L) {
-            val remainMs = ((dur - pos).coerceAtLeast(0L) / speed).toLong()
-            runCatching {
-                SimpleDateFormat("h:mm a", Locale.getDefault())
-                    .format(Date(System.currentTimeMillis() + remainMs))
-            }.getOrDefault("--:--")
-        } else "--:--"
+        val pos = (p?.currentPosition ?: 0L).coerceAtLeast(0L)
+        val dur = (p?.duration ?: 0L).coerceAtLeast(0L)
         val src = sources.getOrNull(currentIndex)
-        val height = p?.videoSize?.height ?: 0
 
-        val servers = sources.mapIndexed { i, s ->
-            TServer(
-                name = serverLabel(s),
-                detail = s.providerName.trim().takeIf { it.isNotBlank() } ?: hostOf(s.url),
-                quality = ServerMeta.sizeOf(s.name, s.details) ?: when {
-                    s.local -> "Offline"
-                    s.torrentStream || s.isTorrent -> "Torrent"
-                    s.isM3u8 -> "HLS"
-                    s.isMpd -> "DASH"
-                    else -> null
-                },
-                selected = isSelectedRow(i),
-                index = i,
-            )
-        }
-
-        testingQualityTargets.clear()
-        val qrows = ArrayList<TrackRow>()
-        var qOverride = false
-        for (group in p?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_VIDEO } ?: emptyList()) {
-            val mediaGroup = group.mediaTrackGroup
-            for (i in 0 until mediaGroup.length) {
-                val f = mediaGroup.getFormat(i)
-                val label = listOfNotNull(
-                    f.height.takeIf { it > 0 }?.let { "${it}p" },
-                    f.width.takeIf { it > 0 }?.let { "${it}px" },
-                ).joinToString(" · ").ifBlank { "Track ${i + 1}" }
-                val bitrate = (if (f.averageBitrate > 0) f.averageBitrate else f.bitrate).toLong()
-                if (p != null && overrideSelects(p, group, i)) qOverride = true
-                qrows.add(
-                    TrackRow(
-                        label = label,
-                        sub = null,
-                        badge = bitrateBadge(bitrate),
-                        group = group,
-                        index = i,
-                    )
-                )
+        val videoRows = ArrayList<TrackRow>()
+        val seenH = HashSet<Int>()
+        p?.currentTracks?.groups?.forEach { group ->
+            if (group.type == C.TRACK_TYPE_VIDEO) {
+                for (i in 0 until group.length) {
+                    if (!group.isTrackSupported(i)) continue
+                    val fmt = group.getTrackFormat(i)
+                    val h = fmt.height
+                    if (h <= 0 || !seenH.add(h)) continue
+                    videoRows.add(TrackRow("${h}p", null, null, group, i))
+                }
             }
         }
-        val qualities = ArrayList<TOption>()
-        qrows.forEachIndexed { i, row ->
-            val key = i + 1
-            testingQualityTargets[key] = row.group to row.index
-            qualities.add(
-                TOption(
-                    label = row.label,
-                    sub = row.sub,
-                    badge = row.badge,
-                    selected = p != null && overrideSelects(p, row.group, row.index),
-                    key = key,
-                )
-            )
+        videoRows.sortByDescending { it.group.getTrackFormat(it.index).height }
+        val videoOverridden = p?.trackSelectionParameters?.overrides?.values
+            ?.any { it.type == C.TRACK_TYPE_VIDEO } == true
+        val qualities = ArrayList<ZeroPlayerOption>()
+        qualities.add(ZeroPlayerOption("Auto", !videoOverridden))
+        for (row in videoRows) {
+            val selected = videoOverridden && row.group.isTrackSelected(row.index)
+            qualities.add(ZeroPlayerOption(row.label, selected))
         }
-        qualities.add(
-            0,
-            TOption(
-                label = I18n.t("Auto (adaptive)"),
-                sub = I18n.t("Automatically adjusts to your connection"),
-                badge = null,
-                selected = !qOverride,
-                key = 0,
-            ),
-        )
 
-        testingAudioTargets.clear()
-        testingAudioVariantTargets.clear()
-        val arows = ArrayList<TrackRow>()
-        var aOverride = false
-        for (group in p?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_AUDIO } ?: emptyList()) {
-            val mediaGroup = group.mediaTrackGroup
-            for (i in 0 until mediaGroup.length) {
-                val f = mediaGroup.getFormat(i)
-                val lang = languageOf(f.language)
-                val name = lang ?: trackLabel(f.label ?: f.id, i)
-                val extra = listOfNotNull(
-                    channelsBadge(f.channelCount),
-                    codecBadge(f.sampleMimeType),
-                ).joinToString(" · ").takeIf { it.isNotBlank() }
-                val sub = trackSub(name, f.label, f.id) ?: extra
-                val badge = if (trackSub(name, f.label, f.id) != null) {
-                    channelsBadge(f.channelCount) ?: codecBadge(f.sampleMimeType)
-                } else null
-                if (p != null && overrideSelects(p, group, i)) aOverride = true
-                arows.add(
-                    TrackRow(
-                        label = name,
-                        sub = if (sub == name) extra else (sub ?: extra),
-                        badge = badge ?: extra?.let { null },
-                        group = group,
-                        index = i,
-                    )
-                )
-            }
-        }
-        // Single-mux fallback: some servers expose no audio group yet the
-        // player is clearly playing sound (ExoPlayer audioFormat). Show that
-        // language instead of an empty list.
-        if (arows.isEmpty()) {
-            runCatching {
-                val af = p?.audioFormat
-                if (af != null) {
-                    val lang = languageOf(af.language)
-                    if (lang != null || !af.sampleMimeType.isNullOrBlank() || af.channelCount > 0) {
-                        val name = lang ?: trackLabel(af.label ?: af.id, 0)
-                        val extra = listOfNotNull(
-                            channelsBadge(af.channelCount),
-                            codecBadge(af.sampleMimeType),
-                        ).joinToString(" · ").takeIf { it.isNotBlank() }
-                        // Synthetic row: no group to override, key -99 is ignored on tap.
-                        arows.add(
-                            TrackRow(
-                                label = name,
-                                sub = extra ?: I18n.t("Playing now"),
-                                badge = null,
-                                group = p!!.currentTracks.groups.firstOrNull()
-                                    ?: throw IllegalStateException("no group"),
-                                index = -99,
-                            )
-                        )
+        var audioCurrentLabel: String? = null
+        p?.currentTracks?.groups?.forEach { group ->
+            if (group.type == C.TRACK_TYPE_AUDIO && audioCurrentLabel == null) {
+                for (i in 0 until group.length) {
+                    if (group.isTrackSelected(i)) {
+                        val fmt = group.getTrackFormat(i)
+                        audioCurrentLabel = languageOf(fmt.language) ?: trackLabel(fmt.label, i)
+                        break
                     }
                 }
             }
         }
-        val aPickRow = pickedRow(arows.filter { it.index >= 0 }, pickAudio)
-        if (aPickRow != null) aOverride = true
-        val atrack = HashMap<Int, TOption>()
-        atrack[0] = TOption(
-            label = I18n.t("Default (adaptive)"),
-            sub = I18n.t("Use the track this stream marks as default"),
-            badge = null,
-            selected = !aOverride && arows.none { it.index == -99 },
-            key = 0,
-        )
-        arows.forEachIndexed { i, row ->
-            if (row.index == -99) {
-                atrack[-99] = TOption(
-                    label = row.label,
-                    sub = row.sub,
-                    badge = row.badge,
-                    selected = true,
-                    key = -99,
-                )
-            } else {
-                val key = i + 1
-                testingAudioTargets[key] = row.group to row.index
-                atrack[key] = TOption(
-                    label = row.label,
-                    sub = row.sub,
-                    badge = row.badge,
-                    selected = (p != null && overrideSelects(p, row.group, row.index)) || row === aPickRow,
-                    key = key,
-                )
+
+        val subTracks = ArrayList<ZeroPlayerOption>()
+        p?.currentTracks?.groups?.forEach { group ->
+            if (group.type == C.TRACK_TYPE_TEXT) {
+                for (i in 0 until group.length) {
+                    val fmt = group.getTrackFormat(i)
+                    val lbl = languageOf(fmt.language) ?: trackLabel(fmt.label, i)
+                    val selected = !textOff && (pickText?.matches(fmt, i)
+                        ?: group.isTrackSelected(i))
+                    subTracks.add(ZeroPlayerOption(lbl, selected))
+                }
             }
         }
-        // Still nothing and the manifest is parsing: say so instead of an
-        // empty panel (the poll rebuilds every 500ms, so it heals on READY).
-        if (arows.isEmpty() && p != null && p.playbackState != Player.STATE_READY) {
-            atrack[-98] = TOption(
-                label = I18n.t("Loading audio tracks…"),
-                sub = I18n.t("Reading the stream's languages"),
-                badge = null,
-                selected = false,
-                key = -98,
-            )
-        }
-        val audioCurrent = atrack.entries.sortedBy { it.key }.firstOrNull { it.value.selected }?.value
-            ?: atrack[0]
-        val audioOthers = ArrayList<TOption>()
-        for ((label, index, tagged) in audioVariantsFor(currentIndex)) {
-            val key = 1000 + index
-            testingAudioVariantTargets[key] = index
-            val donorActive = index == dualAudioIndex
-            audioOthers.add(
-                TOption(
-                    label = label,
-                    sub = if (index == currentIndex) {
-                        I18n.t("Playing now — %s").replace("%s", sources[index].name)
-                    } else if (donorActive) {
-                        I18n.t("Sound playing — tap to stop")
-                    } else if (tagged) {
-                        sources[index].name
-                    } else {
-                        I18n.t("Audio language unknown — tap for its sound")
-                    },
-                    badge = if (donorActive) I18n.t("Sound") else I18n.t("Server"),
-                    selected = index == currentIndex || donorActive,
-                    key = key,
-                )
-            )
-        }
-        val soundRows = ArrayList<TOption>()
-        soundRows.add(
-            TOption(
-                label = I18n.t("Dual-server audio"),
-                sub = if (dualAudioOn) I18n.t("On — a server below plays only its sound")
-                else I18n.t("Off — a server switch moves picture and sound together"),
-                badge = if (dualAudioOn) I18n.t("On") else I18n.t("Off"),
-                selected = dualAudioOn,
-                key = -1,
-            )
-        )
-        if (dualAudioIndex >= 0) {
-            soundRows.add(
-                TOption(
-                    label = I18n.t("Stop paired sound"),
-                    sub = sources.getOrNull(dualAudioIndex)?.name,
-                    badge = null,
-                    selected = false,
-                    key = -2,
-                )
-            )
-        }
 
-        testingSubTargets.clear()
-        val tgroups = p?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_TEXT } ?: emptyList()
-        val textDisabled = p?.trackSelectionParameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) == true
-        val trows = ArrayList<TrackRow>()
-        var tOverride = false
-        for (group in tgroups) {
-            val mediaGroup = group.mediaTrackGroup
-            for (i in 0 until mediaGroup.length) {
-                val f = mediaGroup.getFormat(i)
-                val lang = languageOf(f.language)
-                val userFile = f.label?.takeIf { isUserSubLabel(it) }?.removePrefix(USER_SUB_PREFIX)
-                val primary = when {
-                    userFile != null -> (lang ?: userFile.substringBefore(" · ").trim()).take(24)
-                    else -> (lang ?: trackLabel(f.label ?: f.id, i)).take(24)
-                }
-                val sub = if (userFile != null) {
-                    userFile.substringAfter(" · ", "").takeIf { it.isNotBlank() } ?: lang
-                } else {
-                    trackSub(primary, f.label, f.id)
-                }
-                if (!textDisabled && p != null && overrideSelects(p, group, i)) tOverride = true
-                trows.add(
-                    TrackRow(
-                        label = primary,
-                        sub = sub,
-                        badge = codecBadge(f.sampleMimeType),
-                        group = group,
-                        index = i,
-                    )
-                )
-            }
-        }
-        val tPickRow = pickedRow(trows, pickText)
-        if (!textDisabled && tPickRow != null) tOverride = true
-        val subOff = TOption(
-            label = I18n.t("Off"),
-            sub = I18n.t("Hide captions completely"),
-            badge = null,
-            selected = textDisabled,
-            key = 0,
-        )
-        val subAuto = TOption(
-            label = I18n.t("Auto"),
-            sub = I18n.t("Follow the stream's default captions"),
-            badge = null,
-            selected = !textDisabled && !tOverride,
-            key = 1,
-        )
-        val subTracks = ArrayList<TOption>()
-        trows.forEachIndexed { i, row ->
-            val key = 10 + i
-            testingSubTargets[key] = row.group to row.index
-            subTracks.add(
-                TOption(
-                    label = row.label,
-                    sub = row.sub,
-                    badge = row.badge,
-                    selected = !textDisabled &&
-                        ((p != null && overrideSelects(p, row.group, row.index)) || row === tPickRow),
-                    key = key,
-                )
-            )
-        }
-
-        val speeds = SPEEDS.mapIndexed { i, s ->
-            TOption(
-                label = if (s % 1f == 0f) "${s.toInt()}×" else "${s}×",
-                sub = null,
-                badge = null,
-                selected = i == speedIndex,
-                key = i,
-            )
-        }
-        val aspects = listOf(I18n.t("Fit"), I18n.t("Crop"), I18n.t("Fill")).mapIndexed { i, name ->
-            TOption(label = name, sub = null, badge = null, selected = resizeIndex == i, key = i)
-        }
-
-        testingEnhanceKeys.clear()
-        val enhance = ArrayList<TOption>()
-        for (ep in EnhancePreset.entries) {
-            testingEnhanceKeys.add(ep.key)
-            enhance.add(
-                TOption(
-                    label = ep.label,
-                    sub = ep.desc,
-                    badge = null,
-                    selected = ep.key == enhancePresetKey,
-                    key = enhance.size,
-                )
-            )
-        }
-        for (c in customEnhanceList) {
-            testingEnhanceKeys.add(c.key())
-            enhance.add(
-                TOption(
-                    label = c.displayName(),
-                    sub = c.summary(),
-                    badge = I18n.t("Custom"),
-                    selected = c.key() == enhancePresetKey,
-                    key = enhance.size,
-                )
-            )
-        }
-        enhance.add(
-            TOption(
-                label = I18n.t("Create custom preset"),
-                sub = I18n.t("Brightness, saturation, contrast, gamma and hue sliders"),
-                badge = null,
-                selected = false,
-                key = -1,
-            )
-        )
-
-        return TState(
+        return ZeroPlayerState(
             title = intent.getStringExtra("title").orEmpty(),
             serverLine = src?.let { serverLabel(it) }.orEmpty(),
-            badge = height.takeIf { it > 0 }?.let { "${it}p" },
+            playing = p?.isPlaying == true,
+            hasServers = sources.isNotEmpty(),
+            qualities = qualities,
+            audioCurrentLabel = audioCurrentLabel,
+            subTracks = subTracks,
+            captionsOn = !textOff,
+            subOffSelected = textOff,
             posMs = pos,
             durMs = dur,
-            endsAt = endsAt,
-            playing = p?.isPlaying == true,
-            locked = controlsLocked,
-            captionsOn = !textOff,
-            servers = servers,
-            qualities = qualities,
-            audioCurrent = audioCurrent,
-            audioTracks = atrack.entries.sortedBy { it.key }.map { it.value },
-            audioOthers = audioOthers,
-            soundRows = soundRows,
-            subOff = subOff,
-            subAuto = subAuto,
-            subTracks = subTracks,
-            subStyle = TSubStyle(
-                sizePct = (subtitleScale * 100).roundToInt(),
-                colorArgb = subtitleStyle.textColor,
-                bold = subtitleStyle.bold,
-            ),
-            subGenActive = false,
-            hasUserSubs = userSubs.isNotEmpty(),
-            autoSitesOn = autoSubtitleSites,
-            subPosPct = (subtitlePosition * 100).roundToInt(),
-            captionSummary = subtitleStyle.summary(),
-            subBgArgb = subtitleStyle.background,
-            subEdge = subtitleStyle.edge,
-            subItalic = subtitleStyle.italic,
-            speeds = speeds,
-            aspects = aspects,
-            zoomPct = (videoZoom * 100).roundToInt(),
-            enhance = enhance,
-            statsOn = codecOverlay != null,
         )
     }
 
-    /** Every action the Testing overlay takes, wired to the same functions the
-     *  classic sheets call — no new engine, the reference layout only. */
-    private fun testingActions(): TActions = testingActionsCached ?: TActions(
+    private fun zeroPlayerActions(): ZeroPlayerActions = zeroPlayerActionsCached ?: ZeroPlayerActions(
         back = {
             silencePlaybackForExit()
             finish()
         },
-        collapse = { playerView?.hideController() },
         toggleLock = { if (controlsLocked) unlockControls() else lockControls() },
         togglePlay = {
             player?.let { pl -> if (pl.isPlaying) pl.pause() else pl.play() }
-            pokeTesting()
+            pokeZeroPlayerOverlay()
         },
         back10 = {
             player?.let { pl ->
-                val dur = pl.duration.takeIf { it > 0L }
-                seekBoth((pl.currentPosition - 10_000L).coerceIn(0L, dur ?: Long.MAX_VALUE))
+                val target = (pl.currentPosition - 10_000L).coerceAtLeast(0L)
+                seekBoth(target)
+                showSeekFeedback(-10_000L)
             }
-            showSeekFeedback(-10_000L)
-            pokeTesting()
+            pokeZeroPlayerOverlay()
         },
         fwd10 = {
             player?.let { pl ->
-                val dur = pl.duration.takeIf { it > 0L }
-                seekBoth((pl.currentPosition + 10_000L).coerceIn(0L, dur ?: Long.MAX_VALUE))
+                val dur = pl.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+                val target = (pl.currentPosition + 10_000L).coerceAtMost(dur)
+                seekBoth(target)
+                showSeekFeedback(10_000L)
             }
-            showSeekFeedback(10_000L)
-            pokeTesting()
+            pokeZeroPlayerOverlay()
         },
-        toggleControls = { toggleController() },
         seekTo = { ms ->
             seekBoth(ms)
-            pokeTesting()
+            pokeZeroPlayerOverlay()
         },
-        selectServer = { i ->
-            if (i in sources.indices) {
-                playSource(i)
-                pickedByUser = true
-            }
-            pokeTesting()
-        },
-        selectQuality = { key ->
-            val pl = player
-            if (pl != null) {
-                userPickedQuality = true
-                if (key == 0) {
-                    pl.trackSelectionParameters = pl.trackSelectionParameters.buildUpon()
-                        .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                        .build()
-                } else {
-                    testingQualityTargets[key]?.let { target ->
-                        pl.trackSelectionParameters = pl.trackSelectionParameters.buildUpon()
-                            .setOverrideForType(
-                                TrackSelectionOverride(
-                                    target.first.mediaTrackGroup,
-                                    ImmutableList.of(target.second),
-                                )
-                            )
-                            .build()
-                    }
-                }
-            }
-            pokeTesting()
-        },
-        selectAudio = { key ->
-            if (key == -99 || key == -98) {
-                pokeTesting()
-            } else {
-            val pl = player
-            if (pl != null) {
-                val variant = testingAudioVariantTargets[key]
-                if (variant != null) {
-                    userPickedAudio = true
-                    if (dualAudioOn) showDualAudioChoice(variant) else switchAudioVariant(variant)
-                } else if (key == 0) {
-                    userPickedAudio = true
-                    stopDualAudio()
-                    pickAudio = null
-                    pl.trackSelectionParameters = pl.trackSelectionParameters.buildUpon()
-                        .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                        .build()
-                } else {
-                    testingAudioTargets[key]?.let { target ->
-                        userPickedAudio = true
-                        stopDualAudio()
-                        val format = target.first.mediaTrackGroup.getFormat(target.second)
-                        pickAudio = TrackPick(
-                            C.TRACK_TYPE_AUDIO,
-                            format.language,
-                            format.label,
-                            target.second,
-                        )
-                        pl.trackSelectionParameters = pl.trackSelectionParameters.buildUpon()
-                            .setOverrideForType(
-                                TrackSelectionOverride(
-                                    target.first.mediaTrackGroup,
-                                    ImmutableList.of(target.second),
-                                )
-                            )
-                            .build()
-                        Toast.makeText(
-                            this,
-                            I18n.t("Audio: %s").replace(
-                                "%s",
-                                languageOf(format.language) ?: trackLabel(format.label ?: format.id, target.second),
-                            ),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                        confirmTrackPick(C.TRACK_TYPE_AUDIO)
-                    }
-                }
-            }
-            pokeTesting()
-            }
-        },
-        toggleSound = { key ->
-            when (key) {
-                -1 -> toggleDualAudio(reopenSheet = false)
-                -2 -> {
-                    stopDualAudio()
-                    Toast.makeText(
-                        this,
-                        I18n.t("Dual audio off — sound back on video"),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-                else -> {
-                    if (key in sources.indices) {
-                        if (key == dualAudioIndex || key == currentIndex) stopDualAudio()
-                        else if (dualAudioOn) startDualAudio(key)
-                        else showDualAudioChoice(key)
-                    }
-                }
-            }
-            pokeTesting()
-        },
-        subOff = {
-            testingCaptions(false)
-            pokeTesting()
-        },
-        subAuto = {
-            testingCaptions(true)
-            pokeTesting()
-        },
-        selectSub = { key ->
-            val target = testingSubTargets[key]
-            val pl = player
-            if (target != null && pl != null) {
-                val format = runCatching {
-                    target.first.mediaTrackGroup.getFormat(target.second)
-                }.getOrNull()
-                if (format != null) {
-                    userPickedSubs = true
-                    textOff = false
-                    val pick = TrackPick(C.TRACK_TYPE_TEXT, format.language, format.label, target.second)
-                    pickText = pick
-                    val liveGroups = pl.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
-                    var tg: Tracks.Group? = null
-                    var ti = -1
-                    outer@ for (loose in listOf(false, true)) {
-                        for (g in liveGroups) {
-                            val mg = g.mediaTrackGroup
-                            for (i in 0 until mg.length) {
-                                if (!pick.matches(mg.getFormat(i), i, loose)) continue
-                                tg = g
-                                ti = i
-                                break@outer
-                            }
-                        }
-                    }
-                    val live = tg
-                    if (live != null) {
-                        pl.trackSelectionParameters = pl.trackSelectionParameters.buildUpon()
-                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                            .setOverrideForType(
-                                TrackSelectionOverride(live.mediaTrackGroup, ImmutableList.of(ti))
-                            )
-                            .build()
-                        Toast.makeText(
-                            this,
-                            I18n.t("Subtitle: %s").replace(
-                                "%s",
-                                format.label ?: trackLabel(format.id, ti),
-                            ),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                        confirmTrackPick(C.TRACK_TYPE_TEXT)
-                    } else {
-                        Toast.makeText(
-                            this,
-                            I18n.t("Subtitle will apply when tracks load"),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                }
-            }
-            pokeTesting()
-        },
-        openSubSearch = {
-            showSubtitleSearchDialog()
-            pokeTesting()
-        },
-        openSubAdd = {
-            externalSubLauncher?.launch(arrayOf("*/*"))
-            pokeTesting()
-        },
-        openSubStyle = {
-            showSubtitleStyleDialog()
-            pokeTesting()
-        },
-        genSub = {
-            pokeTesting()
-        },
-        removeSubs = {
-            removeUserSubs()
-            pokeTesting()
-        },
-        toggleAutoSites = {
-            autoSubtitleSites = !autoSubtitleSites
-            subsPrefs.edit().putBoolean("sub_auto_sites", autoSubtitleSites).apply()
-            if (autoSubtitleSites && addonSubs.isEmpty()) startAddonSubtitleFetch(force = true)
-            pokeTesting()
-        },
-        subSyncMinus = {
-            subtitleOffsetMs = (subtitleOffsetMs - 500L).coerceIn(-30_000L, 30_000L)
-            applyTestingSubSync()
-            pokeTesting()
-        },
-        subSyncPlus = {
-            subtitleOffsetMs = (subtitleOffsetMs + 500L).coerceIn(-30_000L, 30_000L)
-            applyTestingSubSync()
-            pokeTesting()
-        },
-        subSyncReset = {
-            subtitleOffsetMs = 0L
-            applyTestingSubSync()
-            pokeTesting()
-        },
-        subSizeMinus = {
-            subtitleScale = (subtitleScale - 0.1f).coerceIn(0.5f, 2.5f)
-            applyTestingSubSize()
-            pokeTesting()
-        },
-        subSizePlus = {
-            subtitleScale = (subtitleScale + 0.1f).coerceIn(0.5f, 2.5f)
-            applyTestingSubSize()
-            pokeTesting()
-        },
-        subColor = { c ->
-            subtitleStyle = subtitleStyle.copy(textColor = c, enabled = true).copySaved(subsPrefs)
-            applySubtitleStyle()
-            pokeTesting()
-        },
-        subBold = {
-            subtitleStyle = subtitleStyle.copy(bold = !subtitleStyle.bold, enabled = true).copySaved(subsPrefs)
-            applySubtitleStyle()
-            pokeTesting()
-        },
-        subItalicToggle = {
-            subtitleStyle = subtitleStyle.copy(italic = !subtitleStyle.italic, enabled = true).copySaved(subsPrefs)
-            applySubtitleStyle()
-            pokeTesting()
-        },
-        subBgCycle = {
-            val next = if (subtitleStyle.background == 0) 0xCC000000.toInt() else 0
-            subtitleStyle = subtitleStyle.copy(background = next, enabled = true).copySaved(subsPrefs)
-            applySubtitleStyle()
-            pokeTesting()
-        },
-        subEdgeCycle = {
-            val next = when (subtitleStyle.edge) {
-                1 -> 2
-                2 -> 0
-                else -> 1
-            }
-            subtitleStyle = subtitleStyle.copy(edge = next, enabled = true).copySaved(subsPrefs)
-            applySubtitleStyle()
-            pokeTesting()
-        },
-        subPosMinus = {
-            subtitlePosition = (subtitlePosition - 0.02f).coerceIn(0.02f, 0.60f)
-            subsPrefs.edit().putFloat("sub_pos", subtitlePosition).apply()
-            applySubtitlePosition(subtitlePosition)
-            pokeTesting()
-        },
-        subPosPlus = {
-            subtitlePosition = (subtitlePosition + 0.02f).coerceIn(0.02f, 0.60f)
-            subsPrefs.edit().putFloat("sub_pos", subtitlePosition).apply()
-            applySubtitlePosition(subtitlePosition)
-            pokeTesting()
-        },
-        selectSpeed = { key ->
-            SPEEDS.getOrNull(key)?.let { s ->
-                speedIndex = key
-                applySpeed(s)
-                speedChip?.text = "${s}x"
-            }
-            pokeTesting()
-        },
-        selectAspect = { key ->
-            if (key in 0..2) {
-                resizeIndex = key
-                playerView?.resizeMode = when (key) {
-                    1 -> C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
-                    2 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                    else -> C.VIDEO_SCALING_MODE_SCALE_TO_FIT
-                }
-                updateResizeButton()
-                anchorSubtitlesToScreen()
-            }
-            pokeTesting()
-        },
-        zoomMinus = {
-            videoZoom = (videoZoom - 0.25f).coerceIn(1f, 4f)
-            applyVideoZoom()
-            pokeTesting()
-        },
-        zoomPlus = {
-            videoZoom = (videoZoom + 0.25f).coerceIn(1f, 4f)
-            applyVideoZoom()
-            pokeTesting()
-        },
-        selectEnhance = { key ->
-            if (key == -1) {
-                showCustomEnhanceEditor(null)
-            } else {
-                testingEnhanceKeys.getOrNull(key)?.let { ekey ->
-                    if (CustomEnhancePreset.isCustomKey(ekey)) {
-                        if (ekey == enhancePresetKey) {
-                            showCustomEnhanceEditor(customEnhanceList.firstOrNull { it.key() == ekey })
-                        } else {
-                            setEnhanceKey(ekey)
-                        }
-                    } else {
-                        setEnhancePreset(EnhancePreset.fromKey(ekey))
-                    }
-                }
-            }
-            pokeTesting()
-        },
-        pip = { enterPip() },
-        rotate = {
-            cycleRotation()
-            pokeTesting()
-        },
-        toggleCaptions = {
-            testingCaptions(textOff)
-            pokeTesting()
-        },
-        toggleStats = {
-            if (codecOverlay != null) hideCodecOverlay() else showCodecOverlay()
-            pokeTesting()
-        },
-        openDecoder = {
-            showDecoderDialog()
-            pokeTesting()
-        },
-    ).also { testingActionsCached = it }
-
-    private fun testingCaptions(on: Boolean) {
-        val pl = player ?: return
-        userPickedSubs = true
-        if (!on) {
-            textOff = true
-            pickText = null
-            pl.trackSelectionParameters = pl.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                .build()
-        } else {
-            textOff = false
-            pickText = null
-            pl.trackSelectionParameters = pl.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                .build()
-        }
-    }
-
-    private fun applyTestingSubSync() {
-        subsPrefs.edit().putLong("sub_offset", subtitleOffsetMs).apply()
-        attachExternalSubtitles()
-        if (subtitleOffsetMs != 0L && pickText != null &&
-            !(pickText?.label?.startsWith(USER_SUB_PREFIX) == true)
-        ) {
-            Toast.makeText(
-                this,
-                I18n.t("Sync moves downloaded subtitles — this one is part of the stream"),
-                Toast.LENGTH_LONG,
-            ).show()
-        }
-    }
-
-    private fun applyTestingSubSize() {
-        subsPrefs.edit().putFloat("sub_scale", subtitleScale).apply()
-        applySubtitleSize(subtitleScale)
-    }
+        toggleControls = { toggleController() },
+    ).also { zeroPlayerActionsCached = it }
 
     private fun applyFocusRings(root: android.view.ViewGroup) {
         for (i in 0 until root.childCount) {
@@ -21596,12 +20853,7 @@ class PlayerActivity : ComponentActivity() {
         // A finger means the platform ripple again — on a device that is not a
         // television (see [TvInput.noteTouch]). Mirrors MainActivity's feed.
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) TvInput.noteTouch()
-        // Testing overlay: touches/scrolls while VISIBLE re-arm the 5s hide
-        // countdown, so scrolling the panel never hides it mid-gesture.
-        // While HIDDEN nothing is re-armed here: the tap-to-show gesture owns
-        // the show (pre-showing on DOWN turns its own single-tap tail into an
-        // instant hide — the reported blink).
-        if (isTestingSkin() && !inPip && !controlsLocked && controllerVisible &&
+        if (isZeroPlayerSkin() && !inPip && !controlsLocked && controllerVisible &&
             (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
                 ev.actionMasked == android.view.MotionEvent.ACTION_MOVE)
         ) {

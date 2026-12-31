@@ -49,10 +49,39 @@ import com.zeroplay.app.R
 import java.util.Locale
 import kotlinx.coroutines.delay
 
+internal data class ZeroPlayerOption(
+    val label: String,
+    val selected: Boolean,
+)
+
+internal data class ZeroPlayerState(
+    val title: String,
+    val serverLine: String,
+    val playing: Boolean,
+    val hasServers: Boolean,
+    val qualities: List<ZeroPlayerOption>,
+    val audioCurrentLabel: String?,
+    val subTracks: List<ZeroPlayerOption>,
+    val captionsOn: Boolean,
+    val subOffSelected: Boolean,
+    val posMs: Long,
+    val durMs: Long,
+)
+
+internal class ZeroPlayerActions(
+    val back: () -> Unit,
+    val toggleLock: () -> Unit,
+    val togglePlay: () -> Unit,
+    val back10: () -> Unit,
+    val fwd10: () -> Unit,
+    val seekTo: (Long) -> Unit,
+    val toggleControls: () -> Unit,
+)
+
 @Composable
 internal fun ZeroPlayerOverlayUi(
-    stateProvider: () -> TState,
-    actions: TActions,
+    stateProvider: () -> ZeroPlayerState,
+    actions: ZeroPlayerActions,
     onOpenServers: () -> Unit,
     onOpenEpisodes: () -> Unit,
     onOpenQuality: () -> Unit,
@@ -323,7 +352,7 @@ internal fun ZeroPlayerOverlayUi(
                 )
             }
 
-            if (st.servers.isNotEmpty()) {
+            if (st.hasServers) {
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
@@ -363,14 +392,14 @@ internal fun ZeroPlayerOverlayUi(
                 ?: "Auto"
             val qualityText = "$activeQuality (Quality)"
 
-            val activeAudio = st.audioCurrent?.label?.takeIf {
+            val activeAudio = st.audioCurrentLabel?.takeIf {
                 it.isNotBlank() && !it.startsWith("Default", ignoreCase = true)
             }
             val audioText = if (activeAudio != null) "$activeAudio (Audio)" else "Audio"
 
             val activeSub = st.subTracks.firstOrNull { it.selected }?.label
             val subsText = when {
-                !st.captionsOn || st.subOff.selected -> "Subs Off"
+                !st.captionsOn || st.subOffSelected -> "Subs Off"
                 !activeSub.isNullOrBlank() -> "$activeSub (Subs)"
                 else -> "Subs"
             }
