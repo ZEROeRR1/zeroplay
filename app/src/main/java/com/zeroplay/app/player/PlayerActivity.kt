@@ -3171,7 +3171,7 @@ class PlayerActivity : ComponentActivity() {
                 // an abandoned extraction without starting duplicate work immediately.
                 // Server page open: no rescue cancel — the running pass keeps
                 // waiting and painting instead of being replaced.
-                if (awaitLive && !downloadPickMode && !rescueRefreshUsed && !com.zeroplay.app.data.SearchScope.serverPageOpen) launch {
+                if (awaitLive && !downloadPickMode && !rescueRefreshUsed) launch {
                     delay(SEARCH_RESCUE_MS)
                     if (playbackCommitted || sources.isNotEmpty() || liveSearchDone) return@launch
                     rescueRefreshUsed = true
