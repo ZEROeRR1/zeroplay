@@ -16290,7 +16290,7 @@ class PlayerActivity : ComponentActivity() {
         webCv.visibility = View.GONE
         webCv.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                WebUiPlayerOverlay(
+                ZeroPlayerOverlayUi(
                     stateProvider = ::testingState,
                     actions = testingActions(),
                     onOpenServers = { showSourcesDialog() },

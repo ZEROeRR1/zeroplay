@@ -101,58 +101,14 @@ class CurvedGlassPanel(context: Context) : LinearLayout(context) {
 
     fun applySkin(key: String) {
         val density = resources.displayMetrics.density
-        when (PlayerSkins.normalize(key)) {
-            PlayerSkins.MINIMAL -> {
-                flat = true
-                flatCornerPx = 10f * density
-                flatFill = 0xEE0A0B10.toInt()
-                flatBorder = 0x00000000
-                flatBorderPx = 0f
-            }
-            PlayerSkins.CINEMA -> {
-                // A deck: squarer corners and a hard, slightly brighter edge —
-                // "equipment", like the plates it sits over.
-                flat = true
-                flatCornerPx = 6f * density
-                flatFill = 0xF20A0C12.toInt()
-                flatBorder = 0x33FFFFFF
-                flatBorderPx = 1.4f * density
-            }
-            PlayerSkins.NEON -> {
-                // The late-night card: fully rounded, edged in the accent.
-                flat = true
-                flatCornerPx = 26f * density
-                flatFill = 0xD90A0D16.toInt()
-                flatBorder = withAlpha(midColor, 0.75f)
-                flatBorderPx = 1.4f * density
-            }
-            PlayerSkins.TV -> {
-                // TV Player is a calm elevated sheet: enough contrast to read
-                // from the sofa, but no border/curve/glow fighting the focus state.
-                flat = true
-                flatCornerPx = 18f * density
-                flatFill = 0xEB15171D.toInt()
-                flatBorder = 0x18FFFFFF
-                flatBorderPx = 0.8f * density
-                flatSideGapPx = 18f * density
-                flatTopGapPx = 14f * density
-            }
-            PlayerSkins.TESTING -> {
-                // Testing Player UI sheet: same calm dark as its right-side
-                // panel, so Resume / Load-from-internet / decoder dialogs
-                // match the Testing look instead of glass or TV.
-                flat = true
-                flatCornerPx = 18f * density
-                flatFill = 0xF2141418.toInt()
-                flatBorder = 0x18FFFFFF
-                flatBorderPx = 0.8f * density
-                flatSideGapPx = 18f * density
-                flatTopGapPx = 14f * density
-            }
-            else -> {
-                flat = false
-            }
-        }
+        // Zero Player elevated dark sheet
+        flat = true
+        flatCornerPx = 18f * density
+        flatFill = 0xF2141418.toInt()
+        flatBorder = 0x18FFFFFF
+        flatBorderPx = 0.8f * density
+        flatSideGapPx = 18f * density
+        flatTopGapPx = 14f * density
         requestLayout()
         invalidate()
         // Same size, new outline: rebuild it now instead of waiting for a
