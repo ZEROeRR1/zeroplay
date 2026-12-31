@@ -1405,9 +1405,10 @@ fun SettingsScreen(nav: NavHostController) {
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val settingsAvatarSize = 40.dp
                         Text(
                             tr("Settings"),
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.headlineLarge,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f),
                         )
@@ -1420,7 +1421,7 @@ fun SettingsScreen(nav: NavHostController) {
                             ?: "U"
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(settingsAvatarSize)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.20f))
                                 .border(
