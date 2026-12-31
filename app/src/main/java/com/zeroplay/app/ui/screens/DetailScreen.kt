@@ -807,6 +807,7 @@ class DetailViewModel(app: Application) : AndroidViewModel(app) {
      *  (callers guard with playerLaunched) — a playing title keeps its
      *  background search so other servers can still be picked. */
     fun abandonLiveSearch(sid: String, item: MediaItem?, episode: Episode?) {
+        com.zeroplay.app.data.SearchScope.serverPageOpen = false
         liveSearchJob?.cancel()
         liveSearchJob = null
         liveSink = null
