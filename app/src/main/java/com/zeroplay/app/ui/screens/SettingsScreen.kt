@@ -94,6 +94,13 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.OpenInNew
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
@@ -383,14 +390,22 @@ private enum class SettingsFolder(
     ABOUT(
         "about",
         "About & Updates",
-        "Version, links & roadmap",
+        "Version, updates & links",
         Icons.Filled.Info,
+    ),
+    USER(
+        "user",
+        "User",
+        "Profile picture, stats, profiles & app data",
+        Icons.Filled.Person,
+        parent = "user_root",
     ),
     CLEAR_DATA(
         "clear-data",
         "Clear App data",
         "Delete everything ZeroPlay has stored on this device",
         Icons.Filled.DeleteForever,
+        parent = "user",
     ),
 
     // ---- Sub-folders (never listed on the index; see [parent]) ----
@@ -553,7 +568,8 @@ private fun searchSettings(rawQuery: String): List<SettingsSearchEntry> {
         "privacy" to "privacy ads block user agent webview",
         "logs" to "logs diagnostics crash report",
         "backup" to "backup restore transfer",
-        "about" to "about version update roadmap",
+        "about" to "about version update links",
+        "user" to "user profile avatar picture photo stats profiles clear data",
         "clear-data" to "clear data delete reset",
         "integrations.tmdb" to "tmdb artwork metadata episodes credits",
         "integrations.mdblist" to "ratings imdb rotten tomatoes",
@@ -638,6 +654,29 @@ fun SettingsScreen(nav: NavHostController) {
     // created, renamed, deleted and switched between does not fit in a card.
     var showProfiles by remember { mutableStateOf(false) }
     var showClearDataDialog by remember { mutableStateOf(false) }
+    var avatarVersion by remember { mutableStateOf(0) }
+    val avatarFile = remember(context) { File(context.filesDir, "user_profile_avatar.jpg") }
+    val avatarBitmap = remember(avatarVersion) {
+        if (avatarFile.exists()) {
+            runCatching { BitmapFactory.decodeFile(avatarFile.absolutePath)?.asImageBitmap() }.getOrNull()
+        } else null
+    }
+    val avatarInvalidMsg = tr("Please choose a valid picture (JPG, PNG, or WebP)")
+    val avatarUpdatedMsg = tr("Profile picture updated")
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                saveUserAvatarImage(context, uri, avatarFile)
+            }
+            if (saved) {
+                avatarVersion++
+                Toast.makeText(context, avatarUpdatedMsg, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, avatarInvalidMsg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     // Accent colours: the app accent repaints this whole screen live; the
     // player accent (and the "match app & player" switch) decide what the
@@ -1195,41 +1234,33 @@ fun SettingsScreen(nav: NavHostController) {
                                         updatePrefs.getBoolean("check_updates_on_launch", true)
                                     )
                                 }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            tr("Check for updates on launch"),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        Text(
-                                            tr("Automatically check for new builds when opening the app"),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Spacer(Modifier.width(12.dp))
-                                    Switch(
-                                        checked = launchCheckEnabled,
-                                        onCheckedChange = { enabled ->
-                                            launchCheckEnabled = enabled
-                                            updatePrefs.edit()
-                                                .putBoolean("check_updates_on_launch", enabled)
-                                                .apply()
-                                        },
-                                        modifier = Modifier.tvToggle(launchCheckEnabled) { enabled ->
-                                            launchCheckEnabled = enabled
-                                            updatePrefs.edit()
-                                                .putBoolean("check_updates_on_launch", enabled)
-                                                .apply()
-                                        },
-                                    )
+                                val toggleLaunchCheck: (Boolean) -> Unit = { enabled ->
+                                    launchCheckEnabled = enabled
+                                    updatePrefs.edit()
+                                        .putBoolean("check_updates_on_launch", enabled)
+                                        .apply()
                                 }
+                                ListItem(
+                                    leadingContent = {
+                                        Icon(
+                                            Icons.Filled.Refresh,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    },
+                                    headlineContent = { Text(tr("Check for updates on launch")) },
+                                    supportingContent = {
+                                        Text(tr("Automatically check for new builds when opening the app"))
+                                    },
+                                    trailingContent = {
+                                        Switch(
+                                            checked = launchCheckEnabled,
+                                            onCheckedChange = toggleLaunchCheck,
+                                            modifier = Modifier.tvToggle(launchCheckEnabled, onValueChange = toggleLaunchCheck),
+                                        )
+                                    },
+                                    modifier = Modifier.clickable { toggleLaunchCheck(!launchCheckEnabled) }
+                                )
                                 SettingsDivider()
                                 ListItem(
                                     leadingContent = {
@@ -1289,8 +1320,79 @@ fun SettingsScreen(nav: NavHostController) {
                             }
                         }
                     }
-                    item { SettingsCard { RoadmapCard() } }
                     item { SettingsCard { AboutCard() } }
+                }
+                SettingsFolder.USER -> {
+                    item {
+                        SettingsCard(top = 2.dp) {
+                            UserAvatarCard(
+                                avatarBitmap = avatarBitmap,
+                                activeProfileName = profileList.firstOrNull { it.id == profileActive }?.name,
+                                onPickPhoto = {
+                                    runCatching {
+                                        avatarPicker.launch(arrayOf("image/jpeg", "image/png", "image/webp"))
+                                    }
+                                },
+                                onRemovePhoto = {
+                                    runCatching { avatarFile.delete() }
+                                    avatarVersion++
+                                },
+                            )
+                        }
+                    }
+                    item {
+                        SettingsCard {
+                            ListItem(
+                                leadingContent = {
+                                    SettingsThemeTile(Icons.Filled.BarChart, "Stats", 40.dp)
+                                },
+                                headlineContent = { Text(tr("Stats")) },
+                                supportingContent = {
+                                    if (helpShown()) Text(tr("Time spent, streaks and what you watched most"))
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                modifier = Modifier.clickable { showStats = true }
+                            )
+                        }
+                    }
+                    item {
+                        SettingsCard {
+                            ListItem(
+                                leadingContent = {
+                                    SettingsThemeTile(Icons.Filled.SwitchAccount, "Profiles", 40.dp)
+                                },
+                                headlineContent = { Text(tr("Profiles")) },
+                                supportingContent = {
+                                    if (helpShown()) {
+                                        val activeName = profileList.firstOrNull { it.id == profileActive }?.name
+                                        Text(
+                                            if (activeName == null) {
+                                                tr("Separate setups on one device — extensions, Library, history & settings")
+                                            } else {
+                                                tr("In use") + ": " + activeName + " — " +
+                                                    tr("tap to switch, rename or add another")
+                                            }
+                                        )
+                                    }
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                modifier = Modifier.clickable { showProfiles = true }
+                            )
+                        }
+                    }
+                    item { SettingsCard { ClearDataCard(onClear = { showClearDataDialog = true }) } }
                 }
                 SettingsFolder.CLEAR_DATA -> {
                     item { SettingsCard(top = 2.dp) { ClearDataCard(onClear = { showClearDataDialog = true }) } }
@@ -1299,11 +1401,53 @@ fun SettingsScreen(nav: NavHostController) {
         } else if (!isTv) {
             item {
                 Column(Modifier.fillMaxWidth()) {
-                    Text(
-                        tr("Settings"),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            tr("Settings"),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val activeProfileName = profileList.firstOrNull { it.id == profileActive }?.name
+                        val profileInitial = activeProfileName
+                            ?.trim()
+                            ?.firstOrNull()
+                            ?.uppercaseChar()
+                            ?.toString()
+                            ?: "U"
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.20f))
+                                .border(
+                                    1.5.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                                    CircleShape,
+                                )
+                                .clickable { openFolderPage(SettingsFolder.USER) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (avatarBitmap != null) {
+                                Image(
+                                    bitmap = avatarBitmap,
+                                    contentDescription = tr("User"),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Text(
+                                    text = profileInitial,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = settingsQuery,
@@ -1378,58 +1522,7 @@ fun SettingsScreen(nav: NavHostController) {
                     }
                 }
             }
-            item {
-                SettingsCard(top = 12.dp) {
-                    ListItem(
-                        leadingContent = {
-                            SettingsThemeTile(Icons.Filled.BarChart, "Stats", 40.dp)
-                        },
-                        headlineContent = { Text(tr("Stats")) },
-                        supportingContent = {
-                            if (helpShown()) Text(tr("Time spent, streaks and what you watched most"))
-                        },
-                        trailingContent = {
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        modifier = Modifier.clickable { showStats = true }
-                    )
-                }
-            }
-            item {
-                SettingsCard(top = 12.dp) {
-                    ListItem(
-                        leadingContent = {
-                            SettingsThemeTile(Icons.Filled.SwitchAccount, "Profiles", 40.dp)
-                        },
-                        headlineContent = { Text(tr("Profiles")) },
-                        supportingContent = {
-                            if (helpShown()) {
-                                val activeName = profileList.firstOrNull { it.id == profileActive }?.name
-                                Text(
-                                    if (activeName == null) {
-                                        tr("Separate setups on one device — extensions, Library, history & settings")
-                                    } else {
-                                        tr("In use") + ": " + activeName + " — " +
-                                            tr("tap to switch, rename or add another")
-                                    }
-                                )
-                            }
-                        },
-                        trailingContent = {
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        modifier = Modifier.clickable { showProfiles = true }
-                    )
-                }
-            }
+
         }
     }
     // Television draws the categories and the folder side by side; the phone
@@ -1492,18 +1585,11 @@ fun SettingsScreen(nav: NavHostController) {
                         )
                     }
                 }
-                item(key = "tv-left-stats") {
+                item(key = "tv-left-user") {
                     TvLeftRow(
-                        icon = Icons.Filled.BarChart,
-                        title = tr("Stats"),
-                        onClick = { showStats = true },
-                    )
-                }
-                item(key = "tv-left-profiles") {
-                    TvLeftRow(
-                        icon = Icons.Filled.SwitchAccount,
-                        title = tr("Profiles"),
-                        onClick = { showProfiles = true },
+                        icon = Icons.Filled.Person,
+                        title = tr("User"),
+                        onClick = { openFolderPage(SettingsFolder.USER) },
                     )
                 }
             }
@@ -2099,33 +2185,6 @@ private fun AdultContentCard(app: ZeroPlayApp) {
                     scope.launch { runCatching { app.store.setNsfwEnabled(v) } }
                 },
             )
-        }
-    }
-}
-
-@Composable
-private fun RoadmapCard() {
-    Column(Modifier.padding(16.dp)) {
-        Text(
-            tr("Roadmap"),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Spacer(Modifier.height(6.dp))
-        if (!LocalHideHelp.current) {
-        Text(
-            tr("✓ Stremio addons\n" + "✓ Universal scrapers\n") +
-                I18n.t("✓ HLS/DASH player with headers + subtitles\n") +
-                I18n.t("✓ CloudStream .cs3 plugin loader\n") +
-                I18n.t("✓ Torrent engine for infoHash streams\n") +
-                I18n.t("✓ Watch history + Continue Watching (all extensions)\n") +
-                I18n.t("✓ Downloads — offline copies, export to phone storage, concurrent limit\n") +
-                I18n.t("✓ SkyStream .sky extensions (scriptable JS providers)\n") +
-                I18n.t("✓ Trackers — AniList, MyAnimeList, Kitsu, Simkl, Shikimori & Trakt\n") +
-                I18n.t("• Manga reading progress on your tracker (AniList + MyAnimeList)"),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         }
     }
 }
@@ -8847,4 +8906,199 @@ private fun MatchThemeCard(
             ) { Text(tr("Player \u2192 app")) }
         }
     }
+}
+
+@Composable
+private fun UserAvatarCard(
+    avatarBitmap: androidx.compose.ui.graphics.ImageBitmap?,
+    activeProfileName: String?,
+    onPickPhoto: () -> Unit,
+    onRemovePhoto: () -> Unit,
+) {
+    val displayName = activeProfileName?.takeIf { it.isNotBlank() } ?: tr("User")
+    val initial = displayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "U"
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(270.dp)
+            .clip(GlassShape),
+    ) {
+        if (avatarBitmap != null) {
+            Image(
+                bitmap = avatarBitmap,
+                contentDescription = tr("Profile picture"),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.34f),
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 52.dp)
+                        .size(96.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.24f))
+                        .border(
+                            2.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                            CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = initial,
+                        style = MaterialTheme.typography.displayMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+
+        // Bottom dark scrim so name & action buttons stay readable over any photo
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(170.dp)
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.58f),
+                            Color.Black.copy(alpha = 0.88f),
+                        )
+                    )
+                )
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+        ) {
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = tr("ZeroPlay profile"),
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.78f),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                UserHeroActionButton(
+                    icon = Icons.Filled.PhotoCamera,
+                    label = tr("Set Photo"),
+                    onClick = onPickPhoto,
+                    modifier = Modifier.weight(1f),
+                )
+                UserHeroActionButton(
+                    icon = Icons.Filled.Refresh,
+                    label = tr("Reset"),
+                    onClick = onRemovePhoto,
+                    enabled = avatarBitmap != null,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserHeroActionButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val contentAlpha = if (enabled) 1f else 0.42f
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.Black.copy(alpha = 0.46f))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = Color.White.copy(alpha = contentAlpha),
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White.copy(alpha = contentAlpha),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun saveUserAvatarImage(context: Context, uri: Uri, dest: File): Boolean {
+    return runCatching {
+        val mime = context.contentResolver.getType(uri)?.lowercase().orEmpty()
+        if (mime.isNotBlank() && (!mime.startsWith("image/") || mime == "image/gif")) {
+            return false
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+
+        var sample = 1
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        while (maxDim / sample > 1080) sample *= 2
+
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, opts)
+        } ?: return false
+
+        val side = minOf(decoded.width, decoded.height)
+        val x = (decoded.width - side) / 2
+        val y = (decoded.height - side) / 2
+        val square = Bitmap.createBitmap(decoded, x, y, side, side)
+        if (square !== decoded) decoded.recycle()
+
+        val target = 720
+        val scaled = if (side > target) {
+            Bitmap.createScaledBitmap(square, target, target, true).also {
+                if (it !== square) square.recycle()
+            }
+        } else square
+
+        dest.outputStream().use { out ->
+            scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        }
+        scaled.recycle()
+        true
+    }.getOrDefault(false)
 }
