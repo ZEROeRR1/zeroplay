@@ -320,35 +320,22 @@ class ZeroPlayApp : Application() {
                 ) {
                     runCatching { store.setTvDetailBig(true) }
                 }
-                // New player defaults: migrate only the old untouched defaults.
-                // Explicit user choices are preserved across the update.
+                // Ensure player defaults are seeded to Zero Player.
                 if (!store.playerUiDefaultsSeeded()) {
                     runCatching {
-                        if (store.playerSkin() == com.zeroplay.app.player.PlayerSkins.MINIMAL) {
-                            store.setPlayerSkin(com.zeroplay.app.player.PlayerSkins.TV)
-                        }
+                        store.setPlayerSkin(com.zeroplay.app.player.PlayerSkins.ZERO_PLAYER)
                         if (!store.playerIconOnly()) {
                             store.setPlayerIconOnly(true)
                         }
                         if (!store.playerTvPanels()) {
                             store.setPlayerTvPanels(true)
                         }
-                        // 24dp remains the historical default; do not overwrite a
-                        // different value because that means the user chose it.
                         store.setPlayerUiDefaultsSeeded(true)
                     }
                 }
-                // ZeroPlay Player launch: one-time move from the old defaults
-                // (TV/Minimal) to ZeroPlay Player. Explicit Cinema/Neon/Default
-                // choices are preserved; anyone can switch back in Settings.
                 if (!store.playerZeroPlayDefaultsSeeded()) {
                     runCatching {
-                        val cur = store.playerSkin()
-                        if (cur == com.zeroplay.app.player.PlayerSkins.TV ||
-                            cur == com.zeroplay.app.player.PlayerSkins.MINIMAL
-                        ) {
-                            store.setPlayerSkin(com.zeroplay.app.player.PlayerSkins.TESTING)
-                        }
+                        store.setPlayerSkin(com.zeroplay.app.player.PlayerSkins.ZERO_PLAYER)
                         store.setPlayerZeroPlayDefaultsSeeded(true)
                     }
                 }
@@ -374,7 +361,7 @@ class ZeroPlayApp : Application() {
                 // pick another skin afterwards in Settings → Player.
                 if (!store.zeroplayPlayerForced157()) {
                     runCatching {
-                        store.setPlayerSkin(com.zeroplay.app.player.PlayerSkins.TESTING)
+                        store.setPlayerSkin(com.zeroplay.app.player.PlayerSkins.ZERO_PLAYER)
                         store.setZeroPlayPlayerForced157(true)
                     }
                 }
