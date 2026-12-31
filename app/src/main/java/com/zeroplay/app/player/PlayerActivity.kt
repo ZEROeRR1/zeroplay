@@ -5016,12 +5016,7 @@ class PlayerActivity : ComponentActivity() {
             Triple(bottomBar, spec.bottomBarBackground, true),
         )) {
             if (bar == null) continue
-            bar.background = when {
-                PlayerSkins.normalize(skin) == PlayerSkins.TV -> softScrim(bottomAnchored)
-                drawable != 0 -> ContextCompat.getDrawable(this, drawable)
-                PlayerSkins.normalize(skin) == PlayerSkins.MINIMAL -> softScrim(bottomAnchored)
-                else -> null
-            }
+            bar.background = if (drawable != 0) ContextCompat.getDrawable(this, drawable) else null
         }
 
         // Floating decks (Neon): keep the panels clear of the screen edges, and
@@ -5043,11 +5038,7 @@ class PlayerActivity : ComponentActivity() {
         // its look instead of becoming a round button).
         for (id in pillIds) {
             val v = findViewById<TextView>(id) ?: continue
-            v.background = if (PlayerSkins.normalize(skin) == PlayerSkins.TV) {
-                ColorDrawable(android.graphics.Color.TRANSPARENT)
-            } else {
-                ContextCompat.getDrawable(this, spec.pillBackground)
-            }
+            v.background = ContextCompat.getDrawable(this, spec.pillBackground)
             v.setTextSize(TypedValue.COMPLEX_UNIT_DIP, spec.pillTextDp)
             v.setPadding(dp(spec.pillPadH), dp(spec.pillPadV), dp(spec.pillPadH), dp(spec.pillPadV))
             (v.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
@@ -5122,11 +5113,7 @@ class PlayerActivity : ComponentActivity() {
         val accentRadius = PlayerSkins.spec(skin).accentPillRadius
         for (id in accentPillIds) {
             val v = findViewById<TextView>(id) ?: continue
-            v.background = if (PlayerSkins.normalize(skin) == PlayerSkins.TV) {
-                tvAccentPillRipple(accentRadius)
-            } else {
-                accentPillRipple(accentRadius)
-            }
+            v.background = accentPillRipple(accentRadius)
         }
 
         // The highlighted metadata badge (video quality).
@@ -5565,9 +5552,7 @@ class PlayerActivity : ComponentActivity() {
      * this map only replaces the shipped defaults while the TV skin is active.
      */
     private fun effectiveControlSlot(control: PlayerControl): PlayerControlSlot {
-        if (PlayerSkins.normalize(skin) != PlayerSkins.TV ||
-            !PlayerControlsConfig.isDefault(controlLayout)
-        ) return controlLayout[control] ?: control.defaultSlot
+        return controlLayout[control] ?: control.defaultSlot
         return when (control) {
             PlayerControl.FAVORITE,
             PlayerControl.DOWNLOAD,
@@ -6662,7 +6647,7 @@ class PlayerActivity : ComponentActivity() {
     /** The leading marker of a row, or null for [RowMarker.NONE]. */
     private fun rowMarker(option: GlassOption): View? {
         val density = resources.displayMetrics.density
-        val size = ((if (PlayerSkins.normalize(skin) == PlayerSkins.TV) 20 else 16) * density).toInt()
+        val size = (16 * density).toInt()
         return when (option.marker) {
             RowMarker.RADIO -> {
                 // The reference player's radio: a filled gradient disc with a
@@ -7330,9 +7315,9 @@ class PlayerActivity : ComponentActivity() {
         // Rows are capsules: the radius is deliberately larger than half the
         // row height, so the shape is clamped to a stadium and every row reads
         // as a pill — the "curved" look the whole player menu set uses.
-        val tvMenu = PlayerSkins.normalize(skin) == PlayerSkins.TV && playerTvRemote()
-        val tvServerCard = tvMenu && tvPanelsEnabled && option.labelMaxLines >= 3
-        val testingRow = PlayerSkins.normalize(skin) == PlayerSkins.TESTING
+        val tvMenu = false
+        val tvServerCard = false
+        val testingRow = false
         val rowShape = if (testingRow) {
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -7484,7 +7469,7 @@ class PlayerActivity : ComponentActivity() {
         val density = resources.displayMetrics.density
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val tvMenu = PlayerSkins.normalize(skin) == PlayerSkins.TV && playerTvRemote()
+            val tvMenu = false
             setPadding(
                 ((if (tvMenu) 12 else 8) * density).toInt(),
                 ((if (tvMenu) 6 else 4) * density).toInt(),
@@ -7502,8 +7487,7 @@ class PlayerActivity : ComponentActivity() {
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = if (option.labelMaxLines >= 3 ||
-                    (PlayerSkins.normalize(skin) == PlayerSkins.TV && playerTvRemote())) {
+                bottomMargin = if (option.labelMaxLines >= 3) {
                     (6 * density).toInt()
                 } else {
                     (3 * density).toInt()
@@ -7773,15 +7757,10 @@ class PlayerActivity : ComponentActivity() {
         // calculated from the current window below so it never overflows.
         // Testing skin always uses its own dark sheet, never the TV one, so
         // Resume / Load-from-internet / decoder dialogs match the Testing UI.
-        val testingPanels = PlayerSkins.normalize(skin) == PlayerSkins.TESTING
-        val sideTvPanel = tvPanelsEnabled && !testingPanels
-        val tvSheet = (PlayerSkins.normalize(skin) == PlayerSkins.TV || sideTvPanel)
-        val panelSkin = when {
-            testingPanels -> PlayerSkins.TESTING
-            sideTvPanel -> PlayerSkins.TV
-            PlayerSkins.normalize(skin) == PlayerSkins.GLASS -> PlayerSkins.MINIMAL
-            else -> skin
-        }
+        val testingPanels = false
+        val sideTvPanel = tvPanelsEnabled
+        val tvSheet = sideTvPanel
+        val panelSkin = skin
         val flatPanel = true
         val halo = if (tightHalo) (6 * density).toInt() else (10 * density).toInt()
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -9828,7 +9807,7 @@ class PlayerActivity : ComponentActivity() {
                     setColor(0x14FFFFFF.toInt())
                 }
             }
-            val tvMenu = PlayerSkins.normalize(skin) == PlayerSkins.TV && playerTvRemote()
+            val tvMenu = false
             val padX = ((if (tvMenu) 14 else 8) * density).roundToInt()
             // Measured with the SAME typeface + padding flags the pill draws
             // with (medium is wider than regular — the old probe under-measured
@@ -16259,8 +16238,8 @@ class PlayerActivity : ComponentActivity() {
     // the overlay simply follows [controllerVisible] and every overlay action
     // pokes the controller to restart its hide countdown.
 
-    private fun isTestingSkin(): Boolean = PlayerSkins.normalize(skin) == PlayerSkins.TESTING
-    private fun isWebUiSkin(): Boolean = PlayerSkins.normalize(skin) == PlayerSkins.WEBUI
+    private fun isTestingSkin(): Boolean = false
+    private fun isWebUiSkin(): Boolean = PlayerSkins.normalize(skin) == PlayerSkins.ZERO_PLAYER
 
     private fun setClassicChromeVisible(v: Boolean) {
         val vis = if (v) View.VISIBLE else View.GONE
