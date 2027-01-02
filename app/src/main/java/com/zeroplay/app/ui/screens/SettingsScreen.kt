@@ -1361,7 +1361,7 @@ fun SettingsScreen(nav: NavHostController) {
                             }
                         }
                     }
-                    item {{ SettingsCard {{ AboutCard() }} }}
+                    item { SettingsCard { AboutCard() } }
                 }
                 SettingsFolder.USER -> {
                     item {
