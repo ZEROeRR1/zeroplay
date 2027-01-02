@@ -112,6 +112,7 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material.icons.filled.SettingsBackupRestore
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Slideshow
@@ -568,7 +569,7 @@ private fun searchSettings(rawQuery: String): List<SettingsSearchEntry> {
         "privacy" to "privacy ads block user agent webview",
         "logs" to "logs diagnostics crash report",
         "backup" to "backup restore transfer",
-        "about" to "about version update links",
+        "about" to "about version update links donate support upi",
         "user" to "user profile avatar picture photo stats profiles clear data",
         "clear-data" to "clear data delete reset",
         "integrations.tmdb" to "tmdb artwork metadata episodes credits",
@@ -1317,10 +1318,50 @@ fun SettingsScreen(nav: NavHostController) {
                                         }
                                     }
                                 )
+                                SettingsDivider()
+                                val donateUpiId = "Gautamkumar3596@okaxis"
+                                val donateUri = "upi://pay?pa=Gautamkumar3596@okaxis&pn=ZeroPlay&cu=INR"
+                                ListItem(
+                                    leadingContent = {
+                                        Icon(
+                                            Icons.Filled.VolunteerActivism,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    },
+                                    headlineContent = { Text(tr("Donate")) },
+                                    supportingContent = {
+                                        Text(
+                                            tr("Support the work and continued development · ") + donateUpiId
+                                        )
+                                    },
+                                    trailingContent = {
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    modifier = Modifier.clickable {
+                                        val payIntent = Intent(Intent.ACTION_VIEW, Uri.parse(donateUri))
+                                        val launched = runCatching {
+                                            context.startActivity(Intent.createChooser(payIntent, I18n.t("Donate via UPI")))
+                                        }.isSuccess
+                                        if (!launched) {
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("UPI ID", donateUpiId))
+                                            Toast.makeText(
+                                                context,
+                                                I18n.t("No UPI app found — copied ") + donateUpiId,
+                                                Toast.LENGTH_LONG,
+                                            ).show()
+                                        }
+                                    }
+                                )
                             }
                         }
                     }
-                    item { SettingsCard { AboutCard() } }
+                    item {{ SettingsCard {{ AboutCard() }} }}
                 }
                 SettingsFolder.USER -> {
                     item {
